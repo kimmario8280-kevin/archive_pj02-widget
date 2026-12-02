@@ -1,6 +1,6 @@
 //! 범용 JSON 저장소: 원자적 저장 + 깨진 파일에 강한 읽기.
 
-use serde::{de::DeserializeOwned, Serialize};
+use serde::{Serialize, de::DeserializeOwned};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -77,7 +77,10 @@ mod tests {
     fn save_then_load_roundtrip_in_korean_path() {
         let dir = tempfile::tempdir().unwrap();
         let p = dir.path().join("김철수").join("설정.json");
-        let s = Sample { a: 7, b: "할일".into() };
+        let s = Sample {
+            a: 7,
+            b: "할일".into(),
+        };
         save_atomic(&p, &s).unwrap();
         assert_eq!(load_or_default::<Sample>(&p).unwrap(), s);
         assert!(!p.with_extension("json.tmp").exists());
@@ -87,8 +90,18 @@ mod tests {
     fn save_overwrites_existing_file() {
         let dir = tempfile::tempdir().unwrap();
         let p = dir.path().join("x.json");
-        save_atomic(&p, &Sample { a: 1, b: "첫번째".into() }).unwrap();
-        let second = Sample { a: 2, b: "두번째".into() };
+        save_atomic(
+            &p,
+            &Sample {
+                a: 1,
+                b: "첫번째".into(),
+            },
+        )
+        .unwrap();
+        let second = Sample {
+            a: 2,
+            b: "두번째".into(),
+        };
         save_atomic(&p, &second).unwrap();
         assert_eq!(load_or_default::<Sample>(&p).unwrap(), second);
     }
