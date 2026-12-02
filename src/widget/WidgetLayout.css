@@ -1,0 +1,39 @@
+.widget {
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: 1fr 1.2fr 1.2fr;
+  width: 100vw;
+  height: 100vh;
+  border-radius: 12px;
+  overflow: hidden;
+  color: #f2f2f2;
+  background: rgba(20, 20, 24, var(--widget-bg-alpha));
+  font-family: "Segoe UI", "Malgun Gothic", sans-serif;
+}
+
+.widget-col {
+  display: grid;
+  grid-template-rows: 1fr 1fr;
+  min-width: 0;
+}
+
+/* 열 사이 세로 구분선 */
+.widget-col + .widget-col {
+  border-left: 1px solid rgba(255, 255, 255, 0.18);
+}
+
+.widget-section {
+  padding: 12px 16px;
+  overflow: auto;
+}
+
+/* 섹션 사이 가로 구분선 */
+.widget-section + .widget-section {
+  border-top: 1px solid rgba(255, 255, 255, 0.18);
+}
+
+.widget-section h2 {
+  margin: 0 0 8px;
+  font-size: 15px;
+  font-weight: 600;
+}
