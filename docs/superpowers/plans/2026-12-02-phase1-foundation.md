@@ -18,7 +18,7 @@
 - 배경 투명도 기본 **0.85** (CSS `rgba` 알파값). 창 자체 불투명도가 아님.
 - 설정 기본값: 할일 정리 `"06:00"`, 캘린더 갱신 `["08:00", "13:00"]`, 잠금 `true`, 클릭 통과 `false`, 자동 실행 `true`, 로그 폴더 `null`(= 런타임에 `%USERPROFILE%\Documents\DesktopWidget\logs`).
 - 모든 JSON 저장 파일에 `version` 필드(현재 `1`), 저장은 **임시 파일 쓰기 → rename** 원자적 교체.
-- 성능: 유휴 CPU ≈ 0%, 메모리 **WebView2 프로세스 포함 150MB 이하**. 프론트엔드 polling 금지.
+- 성능: 유휴 CPU ≈ 0%, 메모리 **WebView2 프로세스 포함 150MB 이하** (2026-12-03 실측 후 **Private 합계 200MB**로 조정). 프론트엔드 polling 금지.
 - 화면 문구는 한국어. 섹션 제목은 정확히: `오늘일정`, `할일`, `개인 Rule`, `오늘 잊지 말아야 할 내용`, `자주 쓰는 프로그램`, `웹사이트 즐겨찾기`.
 - ICS 주소는 어떤 파일·로그에도 쓰지 않는다 (이번 단계는 해당 코드 없음 — 설정 구조체에 필드를 만들지 말 것).
 - 커밋 메시지 끝에 `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>` 줄을 붙인다.
@@ -386,7 +386,13 @@ git commit -m "feat(window): desktop-pinned transparent widget with tray and sin
 
 ---
 
-### Task 6: Windows 시작 시 자동 실행
+### Task 6: Windows 시작 시 자동 실행 — ⚠️ 2026-12-03 변경: 자동 실행 제거
+
+> **실행 결과 (2026-12-03):** 아래 원래 단계대로 플러그인을 넣었으나 재부팅 후 실행되지 않음.
+> 직접 등록(따옴표 경로)·승인 값(`StartupApproved\Run` 02) 제거까지 시도했으나 3번 모두 Explorer가 이 항목만 건너뜀. **원인 미확인.**
+> 사용자가 **자동 실행 대신 수동 실행**을 결정. 최종 구현: 플러그인·`autostart` 설정 제거,
+> 앱 시작 시 `autostart::unregister()`로 예전 등록 정리, `startup_log`로 시작 기록. 아래 단계는 기록용으로 남김.
+
 
 **Files:**
 - Modify: `src-tauri/src/lib.rs`, `src-tauri/Cargo.toml`, `src-tauri/capabilities/default.json` (`tauri add`가 수정), `package.json`

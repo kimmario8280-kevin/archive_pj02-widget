@@ -4,11 +4,26 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## 프로젝트 현황
 
-- **개발 착수 전 단계.** 현재 저장소에는 요구사항 문서 [Requirement.md](Requirement.md)만 있으며, 소스 코드·빌드 설정·테스트가 아직 없다. git 저장소도 아니다.
-- 빌드/린트/테스트 명령은 기술 스택이 확정되고 프로젝트가 스캐폴딩된 뒤 이 파일에 추가한다. 그 전에는 명령을 추측해서 적지 않는다.
+- **1단계(기반) 구현 완료** (브랜치 `phase1-foundation`): 빈 3열 위젯, 바탕화면 고정 창, 트레이, 중복 실행 방지, 설정 저장. 섹션 기능(할일 등)은 2단계부터. 실측 결과: [docs/notes/phase1-checks.md](docs/notes/phase1-checks.md)
 - 기능 ID(FR-x.x, NFR-x)는 Requirement.md 기준이다. 구현·커밋·논의 시 이 ID로 참조한다.
 - **설계 문서:** [docs/superpowers/specs/2026-12-02-desktop-widget-design.md](docs/superpowers/specs/2026-12-02-desktop-widget-design.md) — 구조·데이터 저장·스케줄러·개발 단계의 기준. [결정]/[제안] 표기를 구분해서 읽는다.
 - superpowers 플러그인이 프로젝트 범위로 설치되어 있다 (`.claude/settings.json`). 설계 → 계획(writing-plans) → 구현 흐름을 따른다.
+
+## 명령어
+
+- 개발 실행: `npm run tauri dev` (Vite 1420 포트 + debug exe). 끝낼 때 이 프로젝트의 `desktop-widget.exe`와 Vite `node.exe`가 남지 않았는지 확인 — 남으면 다음 실행이 "Found another Vite dev process"로 실패한다.
+- 설치 파일 빌드: `npm run tauri build` → `src-tauri/target/release/bundle/nsis/DesktopWidget_0.1.0_x64-setup.exe` (조용히 설치: `/S`, 설치 위치 `%LOCALAPPDATA%\DesktopWidget`)
+- 프론트 테스트: `npm test` / 단일 파일: `npx vitest run src/widget/WidgetLayout.test.tsx`
+- 타입 검사: `npx tsc --noEmit`
+- Rust 테스트: `cargo test --manifest-path src-tauri/Cargo.toml --lib` / 모듈 하나: 끝에 `store::` 처럼 모듈 이름을 붙인다
+- 메모리 실측: `powershell -ExecutionPolicy Bypass -File scripts/measure-memory.ps1` (앱 실행 중일 때)
+
+## 코드 구조 (1단계 기준)
+
+- `src-tauri/src/lib.rs` — 빌더: 플러그인(single-instance, opener), setup(설정 로드 → 자동 실행 정리 → 트레이 → 창 배치), 창 포커스 잃으면 다시 바닥으로.
+- `store.rs` 원자적 JSON 저장(임시 파일 → rename, 깨진 파일은 `.corrupt-<초>`로 보존) / `settings.rs` 설정 모델(camelCase, 빠진 필드는 기본값) / `placement.rs` 기본 위치 계산(순수 함수) / `tray.rs` 트레이·맨 앞↔바닥 전환 / `autostart.rs` 예전 자동 실행 등록 정리 / `startup_log.rs` 시작 기록(`%APPDATA%\com.local.desktopwidget\startup.log`).
+- 데이터 폴더: `%APPDATA%\com.local.desktopwidget\` (settings.json, startup.log). WebView2 데이터는 `%LOCALAPPDATA%\com.local.desktopwidget\`.
+- 프론트: `src/api/*.ts`가 `invoke` 래퍼(Rust 구조체와 같은 camelCase 타입), `src/widget/`가 화면.
 
 ## 무엇을 만드는가
 
@@ -35,8 +50,9 @@ Windows 바탕화면에 붙어 있는 **위젯형 로컬 데스크톱 앱** (Win
 - **할일 일일 정리(FR-2.5~2.7)**: 매일 아침 1회 완료 항목을 화면에서 제거하고 미완료만 남긴다. 등록/완료 내역은 **날짜별 로그 파일**로 설정된 폴더에 남긴다. 완료 시 회색+취소선, 등록일/완료일 표시.
 - **"오늘 잊지 말아야 할 내용"은 로그를 남기지 않고, 자동으로 비우지도 않는다** (FR-4.2, 4.3) — 할일과 저장·정리 로직을 공유할 때 주의.
 - 갱신 시각, 로그 폴더, 이미지 경로, 위젯 위치/모니터 등은 하드코딩하지 말고 설정값으로 (NFR-4).
-- 성능 목표: 유휴 CPU ≈ 0%, 메모리 WebView2 포함 150MB 이하 (NFR-1, 2026-12-02 변경). 폴링/타이머 남용 금지 — 스케줄 작업은 다음 실행 시각까지 대기하는 방식으로.
-- 다중 모니터에서 지정 위치 고정, Windows 시작 시 자동 실행 (NFR-D.4, D.5).
+- 성능 목표: 유휴 CPU ≈ 0%, 메모리 WebView2 포함 **Private 합계 200MB 이하** (NFR-1, 2026-12-03 변경; 1단계 빈 화면 실측 약 155MB). 폴링/타이머 남용 금지 — 스케줄 작업은 다음 실행 시각까지 대기하는 방식으로.
+- 다중 모니터에서 지정 위치 고정 (NFR-D.4).
+- **자동 실행하지 않는다** (NFR-D.5, 2026-12-03 변경): 사용자가 직접 실행. 앱 시작 시 `autostart::unregister()`가 예전 빌드의 Run 등록을 지운다. 배경: 이 PC에서 HKCU Run 등록이 로그인 때 3번 연속 실행되지 않았고(따옴표 경로·승인 값 제거 후에도), **원인은 밝히지 못했다.** 자동 실행을 다시 넣게 되면 Run 키 대신 다른 방식(시작프로그램 폴더, 작업 스케줄러)부터 검토할 것.
 
 ## 미정 항목 (Requirement.md 8장)
 
