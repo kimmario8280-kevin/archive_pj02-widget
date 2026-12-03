@@ -9,7 +9,6 @@ export interface Settings {
   opacity: number;
   locked: boolean;
   clickThrough: boolean;
-  autostart: boolean;
 }
 
 export const DEFAULT_OPACITY = 0.85;

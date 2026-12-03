@@ -386,7 +386,13 @@ git commit -m "feat(window): desktop-pinned transparent widget with tray and sin
 
 ---
 
-### Task 6: Windows 시작 시 자동 실행
+### Task 6: Windows 시작 시 자동 실행 — ⚠️ 2026-12-03 변경: 자동 실행 제거
+
+> **실행 결과 (2026-12-03):** 아래 원래 단계대로 플러그인을 넣었으나 재부팅 후 실행되지 않음.
+> 직접 등록(따옴표 경로)·승인 값(`StartupApproved\Run` 02) 제거까지 시도했으나 3번 모두 Explorer가 이 항목만 건너뜀. **원인 미확인.**
+> 사용자가 **자동 실행 대신 수동 실행**을 결정. 최종 구현: 플러그인·`autostart` 설정 제거,
+> 앱 시작 시 `autostart::unregister()`로 예전 등록 정리, `startup_log`로 시작 기록. 아래 단계는 기록용으로 남김.
+
 
 **Files:**
 - Modify: `src-tauri/src/lib.rs`, `src-tauri/Cargo.toml`, `src-tauri/capabilities/default.json` (`tauri add`가 수정), `package.json`

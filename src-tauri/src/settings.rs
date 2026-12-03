@@ -16,7 +16,7 @@ pub struct Settings {
     pub opacity: f64,
     pub locked: bool,
     pub click_through: bool,
-    pub autostart: bool,
+    // 자동 실행(autostart)은 2026-12-03 사용자 결정으로 제거 — 옛 파일의 값은 무시된다.
 }
 
 impl Default for Settings {
@@ -29,7 +29,6 @@ impl Default for Settings {
             opacity: 0.85,
             locked: true,
             click_through: false,
-            autostart: true,
         }
     }
 }
@@ -78,7 +77,17 @@ mod tests {
         assert_eq!(s.calendar_refresh_times, vec!["08:00", "13:00"]);
         assert_eq!(s.log_dir, None);
         assert_eq!(s.opacity, 0.85);
-        assert!(s.locked && !s.click_through && s.autostart);
+        assert!(s.locked && !s.click_through);
+    }
+
+    #[test]
+    fn old_file_with_autostart_still_loads_and_drops_it() {
+        // 2026-12-03 자동 실행 기능 제거 전의 settings.json
+        let s: Settings =
+            serde_json::from_str(r#"{"version":1,"opacity":0.7,"autostart":true}"#).unwrap();
+        assert_eq!(s.opacity, 0.7);
+        let j = serde_json::to_value(&s).unwrap();
+        assert!(j.get("autostart").is_none());
     }
 
     #[test]

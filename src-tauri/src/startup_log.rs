@@ -41,8 +41,8 @@ mod tests {
 
     #[test]
     fn line_contains_time_and_args() {
-        let l = line(1_764_720_355, &["--autostart".to_string()]);
-        assert_eq!(l, "1764720355 start args=[\"--autostart\"]\n");
+        let l = line(1_764_720_355, &["--example".to_string()]);
+        assert_eq!(l, "1764720355 start args=[\"--example\"]\n");
     }
 
     #[test]

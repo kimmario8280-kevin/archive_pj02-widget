@@ -19,8 +19,9 @@ pub fn run() {
         .setup(|app| {
             let data_dir = app.path().app_data_dir()?;
             let loaded = settings::init(&data_dir);
-            if let Err(e) = autostart::sync(loaded.autostart) {
-                log_problem(&data_dir, &format!("autostart sync failed: {e}"));
+            // 자동 실행은 쓰지 않는다(2026-12-03 결정) → 예전 빌드가 남긴 등록을 정리.
+            if let Err(e) = autostart::unregister() {
+                log_problem(&data_dir, &format!("autostart cleanup failed: {e}"));
             }
             app.manage(settings::SettingsState(Mutex::new(loaded)));
             // 로그인 직후에는 트레이 영역이 아직 준비되지 않았을 수 있다 → 실패해도 앱은 계속.
