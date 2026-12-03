@@ -5,6 +5,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## 프로젝트 현황
 
 - **1단계(기반) 구현 완료** (브랜치 `phase1-foundation`): 빈 3열 위젯, 바탕화면 고정 창, 트레이, 중복 실행 방지, 설정 저장. 섹션 기능(할일 등)은 2단계부터. 실측 결과: [docs/notes/phase1-checks.md](docs/notes/phase1-checks.md)
+- **2단계를 시작하는 세션은 먼저 [docs/notes/phase2-handoff.md](docs/notes/phase2-handoff.md)를 읽는다** — 사용자 결정, 넘어온 리뷰 항목, 환경 함정, 일하는 방식이 정리돼 있다.
 - 기능 ID(FR-x.x, NFR-x)는 Requirement.md 기준이다. 구현·커밋·논의 시 이 ID로 참조한다.
 - **설계 문서:** [docs/superpowers/specs/2026-12-02-desktop-widget-design.md](docs/superpowers/specs/2026-12-02-desktop-widget-design.md) — 구조·데이터 저장·스케줄러·개발 단계의 기준. [결정]/[제안] 표기를 구분해서 읽는다.
 - superpowers 플러그인이 프로젝트 범위로 설치되어 있다 (`.claude/settings.json`). 설계 → 계획(writing-plans) → 구현 흐름을 따른다.
