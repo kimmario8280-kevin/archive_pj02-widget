@@ -19,6 +19,13 @@ pub fn append(dir: &Path, text: &str) -> io::Result<()> {
     f.write_all(text.as_bytes())
 }
 
+/// 문제를 남긴다: 콘솔(개발 빌드)과 `<dir>/startup.log`(release 빌드에서도 보임).
+/// 기록 실패는 무시한다 — 기록 때문에 앱이 멈추면 안 된다.
+pub fn problem(dir: &Path, msg: &str) {
+    eprintln!("{msg}");
+    let _ = append(dir, &format!("  problem: {msg}\n"));
+}
+
 /// Tauri 초기화 전에도 쓸 수 있는 앱 데이터 폴더 (`%APPDATA%\<identifier>`).
 pub fn early_dir() -> Option<PathBuf> {
     std::env::var_os("APPDATA").map(|p| PathBuf::from(p).join("com.local.desktopwidget"))
@@ -38,6 +45,16 @@ pub fn record_start() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn problem_is_appended_with_prefix() {
+        let dir = tempfile::tempdir().unwrap();
+        problem(dir.path(), "data.json 손상");
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("startup.log")).unwrap(),
+            "  problem: data.json 손상\n"
+        );
+    }
 
     #[test]
     fn line_contains_time_and_args() {
