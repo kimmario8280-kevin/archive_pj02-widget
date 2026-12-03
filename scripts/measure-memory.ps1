@@ -1,5 +1,5 @@
 ﻿# desktop-widget 프로세스와 모든 하위 프로세스(WebView2 msedgewebview2.exe 포함)의
-# 메모리(WorkingSet64) 합계를 MB로 출력한다. 목표: 150MB 이하 (NFR-1).
+# 메모리(WorkingSet64) 합계를 MB로 출력한다. 목표: Private 합계 200MB 이하 (NFR-1).
 # 사용법: powershell -ExecutionPolicy Bypass -File scripts\measure-memory.ps1
 
 $all = Get-CimInstance Win32_Process
@@ -37,4 +37,4 @@ $rows = foreach ($id in $ids) {
 $rows | Sort-Object WorkingMB -Descending | Format-Table -AutoSize | Out-String | Write-Output
 $totalWs = [math]::Round(($rows | Measure-Object WorkingMB -Sum).Sum, 1)
 $totalPriv = [math]::Round(($rows | Measure-Object PrivateMB -Sum).Sum, 1)
-Write-Output ("프로세스 {0}개 / 합계 WorkingSet {1} MB / 합계 Private {2} MB / 목표 150 MB" -f $rows.Count, $totalWs, $totalPriv)
+Write-Output ("프로세스 {0}개 / 합계 WorkingSet {1} MB / 합계 Private {2} MB / 목표 Private 200 MB" -f $rows.Count, $totalWs, $totalPriv)

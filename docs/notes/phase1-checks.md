@@ -4,7 +4,7 @@
 > 대상: 설치본 `%LOCALAPPDATA%\DesktopWidget\desktop-widget.exe` (release 빌드, 커밋 e3ca0ac)
 > 환경: Windows 11 Home 10.0.26200, 논리 코어 8개, WebView2 런타임 158.x
 
-## 1. 메모리 (NFR-1: WebView2 포함 150MB 이하)
+## 1. 메모리 (NFR-1: WebView2 포함 Private 합계 200MB 이하 — 2026-12-03 150MB에서 변경)
 
 측정: 앱 실행 약 1분 뒤 `scripts/measure-memory.ps1`
 
@@ -19,9 +19,9 @@
 | msedgewebview2 | 3512 | 12.8 | 3.1 |
 | **합계 (7개)** | | **368.8** | **154.9** |
 
-**판정: 목표(150MB)를 약간 넘음 — 사용자 판단 필요.**
+**판정: 처음 목표(150MB)는 약 5MB 초과 → 사용자가 목표를 200MB로 조정(2026-12-03) → 통과.**
 - WorkingSet 합계(368.8MB)는 프로세스들이 공유하는 DLL 메모리를 여러 번 더한 값이라 실제보다 크게 나온다.
-- 실제 점유에 가까운 Private 합계는 **154.9MB**로, 목표보다 약 5MB 많다.
+- 실제 점유에 가까운 Private 합계는 **154.9MB**로, 처음 목표(150MB)보다 약 5MB 많고 새 목표(200MB)보다 약 45MB 적다.
 - 앱 본체(desktop-widget)는 Private 7.2MB이고, 나머지는 WebView2 프로세스 6개의 몫이다.
 - 섹션 내용이 아직 없는 빈 화면 기준이라, 2단계 이후 기능이 붙으면 늘어날 수 있다.
 
