@@ -5,6 +5,7 @@ mod settings;
 mod startup_log;
 mod store;
 mod todo_log;
+mod todos;
 mod tray;
 
 use std::sync::Mutex;
@@ -48,7 +49,13 @@ pub fn run() {
                 }
             }
         })
-        .invoke_handler(tauri::generate_handler![settings::get_settings])
+        .invoke_handler(tauri::generate_handler![
+            settings::get_settings,
+            todos::get_todos,
+            todos::add_todo,
+            todos::toggle_todo,
+            todos::delete_todo,
+        ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }
