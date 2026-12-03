@@ -1,4 +1,5 @@
 mod autostart;
+mod data;
 mod placement;
 mod settings;
 mod startup_log;
@@ -27,6 +28,11 @@ pub fn run() {
                 startup_log::problem(&data_dir, &format!("autostart cleanup failed: {e}"));
             }
             app.manage(settings::SettingsState(Mutex::new(loaded)));
+            let (data_store, problem) = data::DataStore::open(&data_dir);
+            if let Some(p) = problem {
+                startup_log::problem(&data_dir, &p);
+            }
+            app.manage(data_store);
             // 로그인 직후에는 트레이 영역이 아직 준비되지 않았을 수 있다 → 실패해도 앱은 계속.
             if let Err(e) = tray::setup_tray(app.handle()) {
                 startup_log::problem(&data_dir, &format!("tray setup failed: {e}"));
