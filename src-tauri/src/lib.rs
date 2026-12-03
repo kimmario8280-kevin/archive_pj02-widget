@@ -1,5 +1,7 @@
+mod autostart;
 mod placement;
 mod settings;
+mod startup_log;
 mod store;
 mod tray;
 
@@ -8,8 +10,8 @@ use tauri::{LogicalPosition, Manager, WindowEvent};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    startup_log::record_start();
     tauri::Builder::default()
-        .plugin(tauri_plugin_autostart::Builder::new().build())
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             tray::bring_to_front(app);
         }))
@@ -17,9 +19,14 @@ pub fn run() {
         .setup(|app| {
             let data_dir = app.path().app_data_dir()?;
             let loaded = settings::init(&data_dir);
-            sync_autostart(app.handle(), loaded.autostart);
+            if let Err(e) = autostart::sync(loaded.autostart) {
+                log_problem(&data_dir, &format!("autostart sync failed: {e}"));
+            }
             app.manage(settings::SettingsState(Mutex::new(loaded)));
-            tray::setup_tray(app.handle())?;
+            // 로그인 직후에는 트레이 영역이 아직 준비되지 않았을 수 있다 → 실패해도 앱은 계속.
+            if let Err(e) = tray::setup_tray(app.handle()) {
+                log_problem(&data_dir, &format!("tray setup failed: {e}"));
+            }
             place_and_show(app.handle());
             Ok(())
         })
@@ -35,20 +42,10 @@ pub fn run() {
         .expect("error while running tauri application");
 }
 
-/// 설정의 `autostart` 값과 Windows 자동 실행 등록 상태를 맞춘다 (NFR-D.5).
-/// 실패해도 앱은 계속 실행한다.
-fn sync_autostart(app: &tauri::AppHandle, wanted: bool) {
-    use tauri_plugin_autostart::ManagerExt;
-    let al = app.autolaunch();
-    let result = match al.is_enabled() {
-        Ok(true) if !wanted => al.disable(),
-        Ok(false) if wanted => al.enable(),
-        Ok(_) => Ok(()),
-        Err(e) => Err(e),
-    };
-    if let Err(e) = result {
-        eprintln!("자동 실행 설정을 맞추지 못했습니다: {e}");
-    }
+/// 시작 기록 파일에 문제를 남긴다 (release 빌드는 콘솔이 없음).
+fn log_problem(data_dir: &std::path::Path, msg: &str) {
+    eprintln!("{msg}");
+    let _ = startup_log::append(data_dir, &format!("  problem: {msg}\n"));
 }
 
 /// 주 모니터 작업 영역 오른쪽 위에 창을 놓고 보여 준다.
