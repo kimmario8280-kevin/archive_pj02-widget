@@ -15,7 +15,9 @@ pub fn load_or_default<T: DeserializeOwned + Default>(path: &Path) -> io::Result
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(T::default()),
         Err(e) => return Err(e),
     };
-    match serde_json::from_str(&text) {
+    // 메모장/PowerShell 5.1이 붙이는 UTF-8 BOM은 건너뛴다 (serde_json은 BOM을 오류로 본다).
+    let json = text.strip_prefix('\u{feff}').unwrap_or(&text);
+    match serde_json::from_str(json) {
         Ok(v) => Ok(v),
         Err(err) => {
             let kept = corrupt_path(path);
@@ -104,6 +106,22 @@ mod tests {
         };
         save_atomic(&p, &second).unwrap();
         assert_eq!(load_or_default::<Sample>(&p).unwrap(), second);
+    }
+
+    #[test]
+    fn file_with_utf8_bom_loads_normally() {
+        // 메모장 "UTF-8(BOM)" / PowerShell 5.1 Set-Content -Encoding UTF8 로 저장한 경우
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("settings.json");
+        std::fs::write(&p, "\u{feff}{\"a\":1,\"b\":\"x\"}").unwrap();
+        let v: Sample = load_or_default(&p).unwrap();
+        assert_eq!(v, Sample { a: 1, b: "x".into() });
+        assert!(p.exists());
+        let corrupt = std::fs::read_dir(dir.path())
+            .unwrap()
+            .filter(|e| e.as_ref().unwrap().file_name().to_string_lossy().contains("corrupt"))
+            .count();
+        assert_eq!(corrupt, 0);
     }
 
     #[test]
