@@ -4,6 +4,7 @@ mod placement;
 mod settings;
 mod startup_log;
 mod store;
+mod todo_log;
 mod tray;
 
 use std::sync::Mutex;
