@@ -1,0 +1,86 @@
+/* 섹션 본문 공통 (할일·잊지 말 것·즐겨찾기·바로가기) */
+.section-body {
+  font-size: 13px;
+}
+
+.section-input {
+  box-sizing: border-box;
+  width: 100%;
+  margin-bottom: 6px;
+  padding: 4px 8px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 6px;
+  color: inherit;
+  background: rgba(255, 255, 255, 0.08);
+  font: inherit;
+}
+
+.section-input::placeholder {
+  color: rgba(255, 255, 255, 0.45);
+}
+
+.section-warning {
+  margin: 0 0 4px;
+  color: #f5c451;
+}
+
+.section-error {
+  margin: 0 0 4px;
+  color: #ff8a80;
+  white-space: pre-line;
+}
+
+.section-empty {
+  margin: 4px 0;
+  color: rgba(255, 255, 255, 0.45);
+}
+
+.item-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 0;
+}
+
+.item-text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.item-date {
+  color: rgba(255, 255, 255, 0.55);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+/* FR-2.3: 완료 항목은 회색 + 취소선 */
+.item.done .item-text {
+  color: rgba(255, 255, 255, 0.45);
+  text-decoration: line-through;
+}
+
+/* ✕는 항목에 마우스를 올렸을 때만 보인다 */
+.item-delete {
+  visibility: hidden;
+  padding: 0 4px;
+  border: none;
+  color: rgba(255, 255, 255, 0.6);
+  background: none;
+  cursor: pointer;
+}
+
+.item:hover .item-delete,
+.item-delete:focus-visible {
+  visibility: visible;
+}
+
+.item-delete:hover {
+  color: #ff8a80;
+}

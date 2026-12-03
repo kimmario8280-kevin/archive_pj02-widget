@@ -1,5 +1,12 @@
 import { render, screen, within } from "@testing-library/react";
+import { mockInvoke } from "../test/mockInvoke";
 import { WidgetLayout } from "./WidgetLayout";
+
+vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
+vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn(() => Promise.resolve(() => {})) }));
+
+// 섹션 본문이 마운트될 때 부르는 명령들 (섹션이 늘 때마다 여기 추가)
+beforeEach(() => mockInvoke({ get_todos: [] }));
 
 const headings = (id: string) =>
   within(screen.getByTestId(id))
