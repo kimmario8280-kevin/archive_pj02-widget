@@ -16,7 +16,7 @@
 
 - 2026-12-03 사용자 확정값 (설계의 [제안] → [결정]):
   - 할일 아침 정리 시각 기본 `"06:00"` (이미 `Settings.todo_cleanup_time` 기본값)
-  - 로그 폴더 기본: **문서 폴더**`\DesktopWidget\logs` (`Settings.log_dir == None`일 때. 문서 폴더는 Tauri `document_dir()`로 구한다)
+  - 로그 폴더 기본: **`%USERPROFILE%\DesktopWidget\logs`** (`Settings.log_dir == None`일 때, Tauri `home_dir()` 기준). *(Task 5 후 변경: 처음엔 문서 폴더였으나 이 PC의 문서 폴더가 OneDrive라 동기화 안 되는 위치로 사용자 결정)*
   - 로그 파일: **일주일에 1개, 월요일 시작**, 이름 `YYYY-MM-DD_week.md` (YYYY-MM-DD = 그 주 월요일)
   - 파일 첫 줄 `# 할일 로그 2026-11-30 ~ 2026-12-06`, 날짜마다 `## 2026-12-03 (목)` 제목 아래 한 줄씩 이어 쓰기
   - 기록 사건: `등록` / `완료` / `완료취소` / `삭제`. 줄 형식은 정확히:
@@ -457,7 +457,7 @@ fn completing_writes_log_with_created_date() {
 ```
 
 - [ ] **Step 2: 실패 확인** — Run: `cargo test --manifest-path src-tauri/Cargo.toml --lib todos::` / Expected: 컴파일 오류
-- [ ] **Step 3: 구현** — Interfaces대로. 로그 폴더는 `settings::log_dir(&settings, &app.path().document_dir()?)`. `document_dir()` 실패 시 로그만 실패로 처리(`log_error`).
+- [ ] **Step 3: 구현** — Interfaces대로. 로그 폴더는 `settings::log_dir(&settings, &app.path().home_dir()?)` *(Task 5 후 document_dir → home_dir로 변경)*. 실패 시 로그만 실패로 처리(`log_error`).
 - [ ] **Step 4: 통과 확인** — Run: `cargo test --manifest-path src-tauri/Cargo.toml --lib` / Expected: 전부 PASS
 - [ ] **Step 5: 커밋** — `git add src-tauri/src && git commit -m "feat(todos): add/toggle/delete commands with weekly log (FR-2.1~2.4, 2.7)"`
 

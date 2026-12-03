@@ -12,7 +12,7 @@ pub struct Settings {
     pub version: u32,
     pub todo_cleanup_time: String,
     pub calendar_refresh_times: Vec<String>,
-    /// None = 런타임에 `%USERPROFILE%\Documents\DesktopWidget\logs`
+    /// None = 런타임에 `%USERPROFILE%\DesktopWidget\logs` (문서 폴더는 OneDrive 동기화 때문에 쓰지 않음)
     pub log_dir: Option<String>,
     pub opacity: f64,
     pub locked: bool,
@@ -88,11 +88,11 @@ impl Settings {
     }
 }
 
-/// 할일 로그 폴더: 설정값, 없으면 `<문서>\DesktopWidget\logs`.
-pub fn log_dir(s: &Settings, documents: &Path) -> PathBuf {
+/// 할일 로그 폴더: 설정값, 없으면 `<사용자 폴더>\DesktopWidget\logs`.
+pub fn log_dir(s: &Settings, home: &Path) -> PathBuf {
     match &s.log_dir {
         Some(p) => PathBuf::from(p),
-        None => documents.join("DesktopWidget").join("logs"),
+        None => home.join("DesktopWidget").join("logs"),
     }
 }
 
@@ -223,11 +223,15 @@ mod tests {
     }
 
     #[test]
-    fn log_dir_defaults_to_documents_subfolder() {
-        let docs = std::path::Path::new(r"C:\Users\김철수\Documents");
-        assert_eq!(log_dir(&Settings::default(), docs), docs.join("DesktopWidget").join("logs"));
+    fn log_dir_defaults_to_home_subfolder() {
+        // 2026-12-03 결정: 문서 폴더는 OneDrive로 동기화될 수 있어(NFR-2) 사용자 폴더 바로 아래를 쓴다.
+        let home = std::path::Path::new(r"C:\Users\김철수");
+        assert_eq!(
+            log_dir(&Settings::default(), home),
+            std::path::PathBuf::from(r"C:\Users\김철수\DesktopWidget\logs")
+        );
         let custom = Settings { log_dir: Some(r"D:\로그".into()), ..Settings::default() };
-        assert_eq!(log_dir(&custom, docs), std::path::PathBuf::from(r"D:\로그"));
+        assert_eq!(log_dir(&custom, home), std::path::PathBuf::from(r"D:\로그"));
     }
 
     #[test]

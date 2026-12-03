@@ -65,7 +65,7 @@ enum Logged {
     Deleted(String),
 }
 
-/// 변경 → 저장 → 로그. `log_dir`이 None이면(문서 폴더를 못 찾음) 로그만 실패로 알린다.
+/// 변경 → 저장 → 로그. `log_dir`이 None이면(사용자 폴더를 못 찾음) 로그만 실패로 알린다.
 pub fn apply_and_log(
     store: &DataStore,
     log_dir: Option<&Path>,
@@ -93,7 +93,7 @@ pub fn apply_and_log(
         Logged::Deleted(text) => LogEvent::Deleted { text },
     };
     let log_error = match log_dir {
-        None => Some("로그 기록 실패: 문서 폴더를 찾을 수 없습니다".to_string()),
+        None => Some("로그 기록 실패: 사용자 폴더를 찾을 수 없습니다".to_string()),
         Some(dir) => todo_log::append(dir, now.naive_local(), &ev)
             .err()
             .map(|e| format!("로그 기록 실패: {} ({e})", dir.display())),
@@ -106,8 +106,9 @@ fn current_log_dir(app: &AppHandle, settings: &SettingsState) -> Option<PathBuf>
     if s.log_dir.is_some() {
         return Some(settings::log_dir(&s, Path::new("")));
     }
-    let docs = app.path().document_dir().ok()?;
-    Some(settings::log_dir(&s, &docs))
+    // 문서 폴더(document_dir)는 OneDrive로 동기화될 수 있어 쓰지 않는다 (NFR-2, 2026-12-03 결정).
+    let home = app.path().home_dir().ok()?;
+    Some(settings::log_dir(&s, &home))
 }
 
 fn run(app: AppHandle, store: State<DataStore>, settings: State<SettingsState>, op: TodoOp) -> Result<TodosResponse, String> {
@@ -209,7 +210,7 @@ mod tests {
         let (store, _) = DataStore::open(dir.path());
         let r = apply_and_log(&store, None, now(9, 0), TodoOp::Add("a".into())).unwrap();
         assert_eq!(r.todos.len(), 1);
-        assert!(r.log_error.unwrap().starts_with("로그 기록 실패"));
+        assert_eq!(r.log_error.unwrap(), "로그 기록 실패: 사용자 폴더를 찾을 수 없습니다");
     }
 
     #[test]
