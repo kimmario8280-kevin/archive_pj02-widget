@@ -14,7 +14,7 @@ mod todos;
 mod tray;
 
 use std::sync::Mutex;
-use tauri::{LogicalPosition, Manager, WindowEvent};
+use tauri::{Manager, PhysicalPosition, PhysicalSize, WindowEvent};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -45,7 +45,7 @@ pub fn run() {
             if let Err(e) = tray::setup_tray(app.handle()) {
                 startup_log::problem(&data_dir, &format!("tray setup failed: {e}"));
             }
-            place_and_show(app.handle());
+            place_and_show(app.handle(), &data_dir);
             // 시작하자마자 한 번 확인(꺼져 있던 동안 놓친 아침 정리) → 이후 최대 5분 간격.
             scheduler::start(app.handle().clone());
             Ok(())
@@ -86,25 +86,51 @@ pub fn run() {
 }
 
 
-/// 주 모니터 작업 영역 오른쪽 위에 창을 놓고 보여 준다.
-fn place_and_show(app: &tauri::AppHandle) {
+/// 설정의 모니터(없으면 주 모니터) 작업 영역 가운데에 설정 크기로 창을 놓고 보여 준다.
+fn place_and_show(app: &tauri::AppHandle, data_dir: &std::path::Path) {
     let Some(window) = app.get_webview_window(tray::MAIN) else {
         return;
     };
-    let (x, y) = match window.primary_monitor() {
-        Ok(Some(m)) => {
+    let wanted = app.state::<settings::SettingsState>().0.lock().expect("settings lock poisoned").window.clone();
+    let monitors = window.available_monitors().unwrap_or_default();
+    let primary_name = window.primary_monitor().ok().flatten().and_then(|m| m.name().cloned());
+    let infos: Vec<placement::MonitorInfo> = monitors
+        .iter()
+        .map(|m| {
             let scale = m.scale_factor();
             let wa = m.work_area();
-            let rect = placement::Rect {
-                x: wa.position.x as f64 / scale,
-                y: wa.position.y as f64 / scale,
-                width: wa.size.width as f64 / scale,
-                height: wa.size.height as f64 / scale,
-            };
-            placement::default_position(rect, placement::DEFAULT_SIZE)
+            placement::MonitorInfo {
+                name: m.name().cloned(),
+                work_area: placement::Rect {
+                    x: wa.position.x as f64 / scale,
+                    y: wa.position.y as f64 / scale,
+                    width: wa.size.width as f64 / scale,
+                    height: wa.size.height as f64 / scale,
+                },
+                primary: m.name().is_some() && m.name() == primary_name.as_ref(),
+            }
+        })
+        .collect();
+    if let Some(w) = wanted.monitor.as_deref() {
+        if !infos.iter().any(|m| m.name.as_deref() == Some(w)) {
+            let names: Vec<&str> = infos.iter().filter_map(|m| m.name.as_deref()).collect();
+            startup_log::problem(
+                data_dir,
+                &format!("모니터 {w}를 찾지 못해 주 모니터에 띄웁니다 (연결된 모니터: {})", names.join(", ")),
+            );
         }
-        _ => (0.0, 0.0),
-    };
-    let _ = window.set_position(LogicalPosition::new(x, y));
+    }
+    match placement::pick_monitor(&infos, wanted.monitor.as_deref()) {
+        Some(i) => {
+            // 모니터마다 배율이 다를 수 있어, 그 모니터의 배율로 물리 좌표를 만들어 놓는다.
+            let scale = monitors[i].scale_factor();
+            let r = placement::centered(infos[i].work_area, (wanted.width, wanted.height));
+            let _ = window.set_position(PhysicalPosition::new((r.x * scale).round() as i32, (r.y * scale).round() as i32));
+            let _ = window.set_size(PhysicalSize::new((r.width * scale).round() as u32, (r.height * scale).round() as u32));
+        }
+        None => {
+            let _ = window.set_position(PhysicalPosition::new(0, 0));
+        }
+    }
     let _ = window.show();
 }
