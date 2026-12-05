@@ -13,7 +13,7 @@
 | 프론트 | `npm test` | **94개 통과** (파일 12개, main 69 → +25), act 경고·unmocked 없음 |
 | 타입 | `npx tsc --noEmit` | 오류 없음 |
 | 빌드 | `cargo build` (debug) | 성공, 경고 0 |
-| release 빌드 | `npm run tauri build` | ⏳ 아직 안 함 (설치본 교체 때) |
+| release 빌드 | `npm run tauri build` | 성공 — 설치본 `808fd2b` 빌드로 교체, 사용자 확인(주소 다시 입력 → 일정 표시) |
 
 ## 2. 수동 점검 (dev)
 
@@ -32,8 +32,8 @@
 - `cmdkey /list | Select-String desktopwidget` (Claude 앱 안에서, 이름만):
   `LegacyGeneric:target=ics-url.com.local.desktopwidget.dev`
 - 개발 빌드는 `.dev` 이름을 쓴다 → 설치본(`ics-url.com.local.desktopwidget`)과 섞이지 않음 ✅
-- ⏳ **가상화 여부 미확인**: Claude 앱 바깥 터미널에서 같은 명령을 실행해 같은 항목이 보이면 가상화되지 않은 것.
-- 시험용 dev 항목 삭제 방법(사용자 확인 후): `cmdkey /delete:ics-url.com.local.desktopwidget.dev`
+- ✅ **가상화되지 않음** (2026-12-05 설치 후): 사용자가 탐색기에서 실행한 설치본(Claude 앱 바깥)이 저장한 `LegacyGeneric:target=ics-url.com.local.desktopwidget`가 Claude 앱 안의 `cmdkey /list`에 그대로 보임 → 자격 증명 관리자는 하나를 같이 쓴다(`%APPDATA%`와 다름). 그래서 dev 빌드의 `.dev` 이름 분리가 필요하다.
+- 시험용 dev 항목은 사용자가 삭제함(`cmdkey /list`에 없음).
 
 ## 4. 성능 (NFR-1)
 
@@ -81,8 +81,8 @@ release 빌드 전에 다시 확인할 것.
 
 ## 7. 미룬 항목 · 다음에 할 일
 
-- ⏳ **설치본 교체**: `npm run tauri build`(디스크 확인 후) → 사용자가 탐색기에서 설치 파일 실행. 처음 켤 때 설정 v1→v2 전환과 설치본 이름(`ics-url.com.local.desktopwidget`)으로 주소를 **다시 넣어야** 함(dev 항목과 별개).
-- ⏳ 자격 증명 가상화 여부 (3장)
+- ✅ 설치본 교체: 사용자가 탐색기에서 설치, 설치본 이름으로 주소 다시 입력 → 일정 표시 확인
+- ✅ 자격 증명 가상화 여부 (3장): 가상화되지 않음
 - ⏳ release 빌드 메모리 실측
 - ⏳ 실제 08:00·12:00 스케줄 갱신과 자정 탭 전환은 시각이 되어야 볼 수 있음 (단위 테스트로는 확인: `refresh_due_*`, `midnight_detected`, `sunday_to_monday_uses_cache`)
 - 명령·스케줄러 연결부는 단위 테스트가 없음(AppHandle·실제 자격 증명 필요) — 이번 수동 점검으로 대신함
@@ -105,3 +105,9 @@ release 빌드 전에 다시 확인할 것.
 - 오늘일정 칸 오류가 코드(`io`) 그대로 보임
 - `load()` 응답이 순서가 뒤바뀌어 도착하면 ↻가 다음 이벤트까지 비활성으로 남을 수 있음(확률 낮음)
 - 주소가 없어도 시작·정해진 시각에 갱신을 시도해 `noUrl`을 기록함(무해, 설계는 "주소가 있으면")
+
+## 9. 병합 전 추가: ⚙ 누르면 맨 앞으로 (사용자 요청)
+
+- `808fd2b`: ⚙ 클릭 → 설정 패널을 열면서 `bring_widget_to_front` 명령(`tray::bring_to_front`와 같음). 포커스를 잃으면 예전처럼 바닥으로. 실패해도 패널은 연다.
+- 테스트 `gear_brings_widget_to_front` (실패 확인 → 통과), 프론트 95·Rust 195 통과
+- 사용자가 설치본에서 확인: "⚙ 누르면 맨 앞으로 잘 나와요". PR #8에 포함해 병합(`98d205a`)
