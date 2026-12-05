@@ -5,6 +5,7 @@ import { RuleImageSection } from "./sections/RuleImageSection";
 import { ShortcutSection } from "./sections/ShortcutSection";
 import { ReminderSection } from "./sections/ReminderSection";
 import { TodoSection } from "./sections/TodoSection";
+import { SettingsPanel } from "./settings/SettingsPanel";
 import { resizePair } from "./split";
 import "./WidgetLayout.css";
 
@@ -43,6 +44,7 @@ const pct = (part: number, total: number) => `${(part / total) * 100}%`;
 
 export function WidgetLayout({ opacity, layout: initial }: { opacity: number; layout: Layout }) {
   const [layout, setLayout] = useState(initial);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const widgetRef = useRef<HTMLDivElement>(null);
   const drag = useRef<Drag | null>(null);
   const latest = useRef(layout);
@@ -153,6 +155,10 @@ export function WidgetLayout({ opacity, layout: initial }: { opacity: number; la
           />
         );
       })}
+      <button className="widget-gear" aria-label="설정" title="설정" onClick={() => setSettingsOpen(true)}>
+        ⚙
+      </button>
+      {settingsOpen && <SettingsPanel onClose={() => setSettingsOpen(false)} />}
     </div>
   );
 }
