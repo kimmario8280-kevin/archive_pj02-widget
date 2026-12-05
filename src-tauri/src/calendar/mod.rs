@@ -3,5 +3,7 @@
 #![allow(dead_code)]
 
 pub mod cache;
+pub mod fetch;
 pub mod parse;
+pub mod refresh;
 pub mod view;
