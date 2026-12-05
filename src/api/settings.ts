@@ -70,3 +70,21 @@ export interface ApplyResult {
 export const listMonitors = () => invoke<MonitorView[]>("list_monitors");
 
 export const applyWindow = (window: WindowSettings) => invoke<ApplyResult>("apply_window", { window });
+
+/** 전역 단축키 상태. Rust `hotkey::HotkeyStatus`. */
+export interface HotkeyStatus {
+  /** 설정된 키 (null = 끔). */
+  hotkey: string | null;
+  /** OS에 등록됐는지. */
+  registered: boolean;
+  /** 등록 실패 이유. */
+  error: string | null;
+}
+
+export const getHotkeyStatus = () => invoke<HotkeyStatus>("get_hotkey_status");
+
+/** 단축키 바꾸기 (null = 끄기). 실패하면 화면 문구로 reject. */
+export const setHotkey = (hotkey: string | null) => invoke<HotkeyStatus>("set_hotkey", { hotkey });
+
+/** 키를 녹음하는 동안 지금 단축키를 잠시 풀기(true) / 다시 등록(false). */
+export const setHotkeyRecording = (on: boolean) => invoke<null>("set_hotkey_recording", { on });

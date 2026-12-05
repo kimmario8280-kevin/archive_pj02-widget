@@ -2,9 +2,13 @@
 
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::{AppHandle, Manager, WebviewWindow};
 
 pub const MAIN: &str = "main";
+
+/// 위젯이 지금 맨 앞인지. `bring_to_front`가 켜고 `send_to_bottom`이 끈다 (단축키 전환용).
+static FRONT: AtomicBool = AtomicBool::new(false);
 
 fn main_window(app: &AppHandle) -> Option<WebviewWindow> {
     app.get_webview_window(MAIN)
@@ -13,6 +17,7 @@ fn main_window(app: &AppHandle) -> Option<WebviewWindow> {
 /// 앱 창에 가려진 위젯을 잠깐 맨 앞으로 꺼낸다. 포커스를 잃으면 `send_to_bottom`.
 pub fn bring_to_front(app: &AppHandle) {
     if let Some(w) = main_window(app) {
+        FRONT.store(true, Ordering::SeqCst);
         let _ = w.set_always_on_bottom(false);
         let _ = w.set_always_on_top(true);
         let _ = w.show();
@@ -22,8 +27,20 @@ pub fn bring_to_front(app: &AppHandle) {
 
 /// 다시 다른 앱 창 아래로 깔리게 한다.
 pub fn send_to_bottom(window: &WebviewWindow) {
+    FRONT.store(false, Ordering::SeqCst);
     let _ = window.set_always_on_top(false);
     let _ = window.set_always_on_bottom(true);
+}
+
+/// 맨 앞이면 바닥으로, 아니면 맨 앞으로 (전역 단축키).
+pub fn toggle_front(app: &AppHandle) {
+    if FRONT.load(Ordering::SeqCst) {
+        if let Some(w) = main_window(app) {
+            send_to_bottom(&w);
+        }
+    } else {
+        bring_to_front(app);
+    }
 }
 
 fn toggle_visible(app: &AppHandle) {

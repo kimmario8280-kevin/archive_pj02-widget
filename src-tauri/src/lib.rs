@@ -1,6 +1,7 @@
 mod autostart;
 mod data;
 mod favorites;
+mod hotkey;
 mod hotkey_rules;
 mod placement;
 mod reminders;
@@ -27,6 +28,7 @@ pub fn run() {
         }))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(hotkey::plugin())
         .setup(|app| {
             let data_dir = app.path().app_data_dir()?;
             let (loaded, notes) = settings::init(&data_dir);
@@ -48,6 +50,8 @@ pub fn run() {
                 startup_log::problem(&data_dir, &format!("tray setup failed: {e}"));
             }
             place_and_show(app.handle(), &data_dir);
+            app.manage(hotkey::HotkeyState(Mutex::new(hotkey::HotkeyStatus::default())));
+            hotkey::init(app.handle(), &data_dir);
             // 시작하자마자 한 번 확인(꺼져 있던 동안 놓친 아침 정리) → 이후 최대 5분 간격.
             scheduler::start(app.handle().clone());
             Ok(())
@@ -64,6 +68,9 @@ pub fn run() {
             settings::save_layout,
             window_place::list_monitors,
             window_place::apply_window,
+            hotkey::get_hotkey_status,
+            hotkey::set_hotkey,
+            hotkey::set_hotkey_recording,
             todos::get_todos,
             todos::add_todo,
             todos::toggle_todo,
