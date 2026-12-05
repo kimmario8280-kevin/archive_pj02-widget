@@ -13,7 +13,7 @@
 | 설계 | ✅ 승인 · [2026-12-05-phase4-calendar-design.md](../superpowers/specs/2026-12-05-phase4-calendar-design.md) |
 | 계획 | ✅ 승인 · [2026-12-05-phase4-calendar.md](../superpowers/plans/2026-12-05-phase4-calendar.md) (Task 10개) |
 | 실행 방식 | **executing-plans (inline)** — 사용자가 정함 |
-| 다음 | **Task 1** (설정: 갱신 시각 08:00·12:00, v1→v2 1회 전환, `set_calendar_refresh_times`) |
+| 다음 | ✅ Task 1~10 완료(2026-12-05). 결과: [phase4-checks.md](phase4-checks.md). 남은 것: 최종 리뷰 반영, push·PR(사용자 확인), 설치본 교체 |
 | 테스트 기준선 | Rust 112, 프론트 69 통과, `tsc` 통과 (main 기준, 이 브랜치는 문서만 추가) |
 
 ## 1. 사용자가 정한 것 (다시 묻지 않는다)
