@@ -97,3 +97,22 @@ test("열 안 위·아래 경계를 끌면 그 열의 rows만 바뀐다", () => 
   expect(saved.rows[0]).toEqual([1, 1]);
   expect(saved.rows[2]).toEqual([1, 1]);
 });
+
+test("누르기만 하고 움직이지 않으면 저장하지 않는다", () => {
+  fakeWidgetSize();
+  render(<WidgetLayout opacity={0.85} layout={DEFAULT_LAYOUT} />);
+  const h = screen.getByTestId("split-col-2");
+  fireEvent.pointerDown(h, { clientX: 900, clientY: 100, pointerId: 1 });
+  fireEvent.pointerUp(h, { clientX: 900, clientY: 100, pointerId: 1 });
+  expect(saveCalls()).toHaveLength(0);
+});
+
+test("끌었다가 제자리로 돌아와 놓아도 저장하지 않는다", () => {
+  fakeWidgetSize();
+  render(<WidgetLayout opacity={0.85} layout={DEFAULT_LAYOUT} />);
+  const h = screen.getByTestId("split-row-1");
+  fireEvent.pointerDown(h, { clientX: 100, clientY: 500, pointerId: 1 });
+  fireEvent.pointerMove(h, { clientX: 100, clientY: 600, pointerId: 1 });
+  fireEvent.pointerUp(h, { clientX: 100, clientY: 500, pointerId: 1 });
+  expect(saveCalls()).toHaveLength(0);
+});

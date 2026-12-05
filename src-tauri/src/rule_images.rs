@@ -43,11 +43,27 @@ pub fn check_image(src: &Path, max_px: u32) -> Result<String, String> {
     Ok(ext)
 }
 
+/// 복사본 경로. 이름이 폴더 구분자·`..`·드라이브 없이 이름 하나일 때만 (손으로 고친 data.json 대비).
+/// None이면 그 항목은 "없음"으로 보이고, 파일 삭제는 하지 않는다.
+fn copy_path(dir: &Path, file_name: &str) -> Option<PathBuf> {
+    let mut parts = Path::new(file_name).components();
+    match (parts.next(), parts.next()) {
+        (Some(std::path::Component::Normal(_)), None) => Some(dir.join(file_name)),
+        _ => None,
+    }
+}
+
+fn remove_copy(dir: &Path, file_name: &str) {
+    if let Some(p) = copy_path(dir, file_name) {
+        let _ = std::fs::remove_file(p);
+    }
+}
+
 pub fn to_views(list: &[RuleImage], dir: &Path) -> Vec<RuleImageView> {
     list.iter()
-        .map(|r| {
-            let p = dir.join(&r.file_name);
-            RuleImageView { id: r.id.clone(), missing: !p.is_file(), path: p.to_string_lossy().into_owned() }
+        .map(|r| match copy_path(dir, &r.file_name) {
+            Some(p) => RuleImageView { id: r.id.clone(), missing: !p.is_file(), path: p.to_string_lossy().into_owned() },
+            None => RuleImageView { id: r.id.clone(), missing: true, path: String::new() },
         })
         .collect()
 }
@@ -61,9 +77,16 @@ fn copy_in(dir: &Path, src: &Path, max_px: u32) -> Result<String, String> {
     Ok(name)
 }
 
-fn add_to(store: &DataStore, dir: &Path, src: &Path, max_px: u32) -> Result<Vec<RuleImageView>, String> {
+fn add_to(store: &DataStore, dir: &Path, src: &Path, max_px: u32, max_count: u32) -> Result<Vec<RuleImageView>, String> {
+    let full = || format!("이미지는 최대 {max_count}장까지 등록할 수 있습니다. 다른 이미지를 삭제하거나 교체하세요.");
+    if store.read(|d| d.rule_images.len()) >= max_count as usize {
+        return Err(full()); // 복사하기 전에 미리 거절
+    }
     let name = copy_in(dir, src, max_px)?;
     let result = store.update(|d| {
+        if d.rule_images.len() >= max_count as usize {
+            return Err(full()); // 동시에 들어온 추가
+        }
         d.rule_images.push(RuleImage { id: new_id(), file_name: name.clone() });
         Ok(d.rule_images.clone())
     });
@@ -85,7 +108,7 @@ fn replace_in(store: &DataStore, dir: &Path, id: &str, src: &Path, max_px: u32) 
     });
     match result {
         Ok((old, list)) => {
-            let _ = std::fs::remove_file(dir.join(old));
+            remove_copy(dir, &old);
             Ok(to_views(&list, dir))
         }
         Err(e) => {
@@ -101,7 +124,7 @@ fn delete_from(store: &DataStore, dir: &Path, id: &str) -> Result<Vec<RuleImageV
         let removed = d.rule_images.remove(i);
         Ok((removed, d.rule_images.clone()))
     })?;
-    let _ = std::fs::remove_file(dir.join(removed.file_name));
+    remove_copy(dir, &removed.file_name);
     Ok(to_views(&list, dir))
 }
 
@@ -114,6 +137,10 @@ fn dir_of(app: &AppHandle) -> Result<PathBuf, String> {
 
 fn max_px(settings: &SettingsState) -> u32 {
     settings.0.lock().expect("settings lock poisoned").rule_image_max_px
+}
+
+fn max_count(settings: &SettingsState) -> u32 {
+    settings.0.lock().expect("settings lock poisoned").rule_image_max_count
 }
 
 #[tauri::command(async)]
@@ -130,7 +157,7 @@ pub fn add_rule_image(
     settings: State<SettingsState>,
     source_path: String,
 ) -> Result<Vec<RuleImageView>, String> {
-    add_to(&store, &dir_of(&app)?, Path::new(&source_path), max_px(&settings))
+    add_to(&store, &dir_of(&app)?, Path::new(&source_path), max_px(&settings), max_count(&settings))
 }
 
 #[tauri::command(async)]
@@ -220,7 +247,7 @@ mod tests {
     fn add_copies_and_survives_source_deletion() {
         let (_data, src, store, dir) = setup();
         let p = write(src.path(), "규칙.png", &png(10, 10));
-        let v = add_to(&store, &dir, &p, 4000).unwrap();
+        let v = add_to(&store, &dir, &p, 4000, 10).unwrap();
         assert_eq!(v.len(), 1);
         let copy = PathBuf::from(&v[0].path);
         assert_eq!(copy.parent(), Some(dir.as_path()));
@@ -236,8 +263,8 @@ mod tests {
         let (_data, src, store, dir) = setup();
         let a = write(src.path(), "a.png", &png(10, 10));
         let b = write(src.path(), "b.jpg", &png(10, 10)); // 확장자만 jpg — imagesize는 내용으로 판별
-        add_to(&store, &dir, &a, 4000).unwrap();
-        let before = add_to(&store, &dir, &a, 4000).unwrap();
+        add_to(&store, &dir, &a, 4000, 10).unwrap();
+        let before = add_to(&store, &dir, &a, 4000, 10).unwrap();
         let after = replace_in(&store, &dir, &before[0].id, &b, 4000).unwrap();
         assert_eq!(after.iter().map(|v| &v.id).collect::<Vec<_>>(), before.iter().map(|v| &v.id).collect::<Vec<_>>());
         assert_ne!(after[0].path, before[0].path);
@@ -251,7 +278,7 @@ mod tests {
     fn replace_save_failure_keeps_old_and_removes_new_copy() {
         let (data, src, store, dir) = setup();
         let a = write(src.path(), "a.png", &png(10, 10));
-        let v = add_to(&store, &dir, &a, 4000).unwrap();
+        let v = add_to(&store, &dir, &a, 4000, 10).unwrap();
         let json = data.path().join("data.json");
         std::fs::remove_file(&json).unwrap();
         std::fs::create_dir(&json).unwrap(); // 파일 자리에 폴더 → 저장 실패
@@ -268,7 +295,7 @@ mod tests {
         let (data, src, store, dir) = setup();
         let a = write(src.path(), "a.png", &png(10, 10));
         std::fs::create_dir(data.path().join("data.json")).unwrap();
-        assert!(add_to(&store, &dir, &a, 4000).unwrap_err().starts_with("저장하지 못했습니다"));
+        assert!(add_to(&store, &dir, &a, 4000, 10).unwrap_err().starts_with("저장하지 못했습니다"));
         assert_eq!(files_in(&dir), 0);
     }
 
@@ -276,7 +303,7 @@ mod tests {
     fn delete_removes_entry_and_file() {
         let (_data, src, store, dir) = setup();
         let a = write(src.path(), "a.png", &png(10, 10));
-        let v = add_to(&store, &dir, &a, 4000).unwrap();
+        let v = add_to(&store, &dir, &a, 4000, 10).unwrap();
         assert!(delete_from(&store, &dir, &v[0].id).unwrap().is_empty());
         assert!(!Path::new(&v[0].path).exists());
     }
@@ -294,12 +321,65 @@ mod tests {
     fn missing_copy_is_flagged_and_can_still_be_replaced_or_deleted() {
         let (_data, src, store, dir) = setup();
         let a = write(src.path(), "a.png", &png(10, 10));
-        let v = add_to(&store, &dir, &a, 4000).unwrap();
+        let v = add_to(&store, &dir, &a, 4000, 10).unwrap();
         std::fs::remove_file(&v[0].path).unwrap();
         let list = store.read(|d| d.rule_images.clone());
         assert!(to_views(&list, &dir)[0].missing);
         let r = replace_in(&store, &dir, &v[0].id, &a, 4000).unwrap();
         assert!(!r[0].missing);
         assert!(delete_from(&store, &dir, &v[0].id).unwrap().is_empty());
+    }
+
+    /// 리뷰 I-2: 장수 상한(메모리 NFR-1). 넘으면 거절하고 복사본도 남기지 않는다.
+    #[test]
+    fn add_rejects_over_max_count_and_leaves_no_copy() {
+        let (_data, src, store, dir) = setup();
+        let a = write(src.path(), "a.png", &png(10, 10));
+        add_to(&store, &dir, &a, 4000, 2).unwrap();
+        add_to(&store, &dir, &a, 4000, 2).unwrap();
+        assert_eq!(
+            add_to(&store, &dir, &a, 4000, 2).unwrap_err(),
+            "이미지는 최대 2장까지 등록할 수 있습니다. 다른 이미지를 삭제하거나 교체하세요."
+        );
+        assert_eq!(store.read(|d| d.rule_images.len()), 2);
+        assert_eq!(files_in(&dir), 2);
+    }
+
+    /// 리뷰 M4: WebView2가 표시하지 못하는 형식은 확장자가 맞아도 거절한다.
+    #[test]
+    fn check_rejects_other_formats_renamed_to_supported_extension() {
+        let src = tempfile::tempdir().unwrap();
+        // 리틀 엔디언 TIFF 머리(II*) + IFD 오프셋
+        let tiff = write(src.path(), "t.png", &[0x49, 0x49, 0x2A, 0x00, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+        assert!(check_image(&tiff, 4000).unwrap_err().starts_with("이미지 파일이 아니거나 읽을 수 없습니다"));
+        // BMP 머리: "BM" + 크기 + 예약 + 오프셋 + DIB 헤더(40) + 가로·세로
+        let mut bmp = vec![b'B', b'M', 0, 0, 0, 0, 0, 0, 0, 0, 54, 0, 0, 0, 40, 0, 0, 0];
+        bmp.extend_from_slice(&10i32.to_le_bytes());
+        bmp.extend_from_slice(&10i32.to_le_bytes());
+        bmp.extend_from_slice(&[0; 28]);
+        let bmp = write(src.path(), "b.jpg", &bmp);
+        assert!(check_image(&bmp, 4000).unwrap_err().starts_with("이미지 파일이 아니거나 읽을 수 없습니다"));
+    }
+
+    /// 리뷰 M6: 손으로 고친 data.json의 fileName이 images 밖을 가리키면 파일 작업을 하지 않는다.
+    #[test]
+    fn unsafe_file_name_is_missing_and_never_deleted() {
+        let (data, src, store, dir) = setup();
+        let outside = write(data.path(), "outside.png", &png(10, 10));
+        std::fs::create_dir_all(&dir).unwrap();
+        for (id, name) in [("up", r"..\outside.png".to_string()), ("abs", outside.to_string_lossy().into_owned())] {
+            store
+                .update(|d| {
+                    d.rule_images.push(RuleImage { id: id.into(), file_name: name.clone() });
+                    Ok(())
+                })
+                .unwrap();
+        }
+        let list = store.read(|d| d.rule_images.clone());
+        assert!(to_views(&list, &dir).iter().all(|v| v.missing));
+        let a = write(src.path(), "a.png", &png(10, 10));
+        replace_in(&store, &dir, "up", &a, 4000).unwrap();
+        delete_from(&store, &dir, "abs").unwrap();
+        assert!(outside.exists());
     }
 }

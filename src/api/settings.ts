@@ -12,6 +12,7 @@ export interface Settings {
   window: WindowSettings;
   layout: Layout;
   ruleImageMaxPx: number;
+  ruleImageMaxCount: number;
 }
 
 export interface WindowSettings {

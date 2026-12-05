@@ -33,6 +33,12 @@ type Drag =
   | { kind: "row"; i: number; start: number; from: Layout };
 
 const sum = (v: number[]) => v.reduce((a, b) => a + b, 0);
+
+/** 비율이 사실상 같은지 (끌었다 제자리로 와도 부동소수 오차가 남을 수 있음). */
+const near = (a: number, b: number) => Math.abs(a - b) < 1e-9;
+const sameLayout = (a: Layout, b: Layout) =>
+  a.columns.every((c, i) => near(c, b.columns[i])) &&
+  a.rows.every((r, i) => r.every((v, j) => near(v, b.rows[i][j])));
 const pct = (part: number, total: number) => `${(part / total) * 100}%`;
 
 export function WidgetLayout({ opacity, layout: initial }: { opacity: number; layout: Layout }) {
@@ -84,7 +90,7 @@ export function WidgetLayout({ opacity, layout: initial }: { opacity: number; la
     if (!d) return;
     move(e);
     drag.current = null;
-    if (latest.current === d.from) return; // 누르기만 하고 움직이지 않음
+    if (sameLayout(latest.current, d.from)) return; // 움직이지 않았거나 제자리로 돌아옴
     // 놓을 때 한 번만 저장. 실패해도 화면 값은 유지한다.
     saveLayout(latest.current).catch((err) => console.error("칸 크기를 저장하지 못했습니다", err));
   }

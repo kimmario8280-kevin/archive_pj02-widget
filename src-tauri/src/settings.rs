@@ -24,6 +24,8 @@ pub struct Settings {
     pub layout: Layout,
     /// 규칙 이미지 가로·세로 최대 픽셀. 넘으면 등록 거절.
     pub rule_image_max_px: u32,
+    /// 규칙 이미지 최대 장수 (메모리 NFR-1 — 2장에 약 191MB). 넘으면 등록 거절.
+    pub rule_image_max_count: u32,
 }
 
 impl Default for Settings {
@@ -39,6 +41,7 @@ impl Default for Settings {
             window: WindowSettings::default(),
             layout: Layout::default(),
             rule_image_max_px: 4000,
+            rule_image_max_count: 3,
         }
     }
 }
@@ -154,6 +157,10 @@ impl Settings {
             notes.push(format!("ruleImageMaxPx가 0이라 {}로 바꿉니다", d.rule_image_max_px));
             self.rule_image_max_px = d.rule_image_max_px;
         }
+        if self.rule_image_max_count == 0 {
+            notes.push(format!("ruleImageMaxCount가 0이라 {}로 바꿉니다", d.rule_image_max_count));
+            self.rule_image_max_count = d.rule_image_max_count;
+        }
         (self, notes)
     }
 }
@@ -202,17 +209,31 @@ pub fn get_settings(state: tauri::State<SettingsState>) -> Settings {
     state.0.lock().expect("settings lock poisoned").clone()
 }
 
-/// 칸 비율만 바꿔 저장한다. 잘못된 값은 거절, 저장 실패 시 메모리 값을 되돌린다.
+/// 칸 비율만 바꿔 저장한다. 파일을 다시 읽어 `layout` 칸만 바꾸므로,
+/// 앱이 켜진 동안 손으로 고친 다른 값(창 모니터·로그 폴더 등)을 덮어쓰지 않는다.
+/// 파일을 읽지 못하거나(잠금·권한) 깨져 있으면 덮어쓰지 않고 거절한다. 파일이 없으면 메모리 설정 전체를 쓴다.
+/// 메모리 값은 저장에 성공했을 때만 바꾼다.
 pub fn save_layout_to(state: &SettingsState, app_data_dir: &Path, layout: Layout) -> Result<(), String> {
     if !layout.is_valid() {
         return Err("칸 비율 값이 올바르지 않습니다".into());
     }
+    let path = settings_path(app_data_dir);
     let mut s = state.0.lock().expect("settings lock poisoned");
-    let old = std::mem::replace(&mut s.layout, layout);
-    if let Err(e) = store::save_atomic(&settings_path(app_data_dir), &*s) {
-        s.layout = old;
-        return Err(format!("설정을 저장하지 못했습니다: {e}"));
-    }
+    let refuse = |e: String| format!("설정 파일을 읽지 못해 칸 크기를 저장하지 않았습니다: {e}");
+    let mut doc = match std::fs::read_to_string(&path) {
+        Ok(text) => match serde_json::from_str::<serde_json::Value>(&text) {
+            Ok(v) if v.is_object() => v,
+            Ok(_) => return Err(refuse("JSON 객체가 아닙니다".into())),
+            Err(e) => return Err(refuse(e.to_string())),
+        },
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            serde_json::to_value(&*s).map_err(|e| format!("설정을 저장하지 못했습니다: {e}"))?
+        }
+        Err(e) => return Err(refuse(e.to_string())),
+    };
+    doc["layout"] = serde_json::to_value(&layout).map_err(|e| format!("설정을 저장하지 못했습니다: {e}"))?;
+    store::save_atomic(&path, &doc).map_err(|e| format!("설정을 저장하지 못했습니다: {e}"))?;
+    s.layout = layout;
     Ok(())
 }
 
@@ -244,6 +265,7 @@ mod tests {
         assert_eq!(s.layout.columns, vec![1.0, 1.2, 1.2]);
         assert_eq!(s.layout.rows, vec![vec![1.0, 1.0]; 3]);
         assert_eq!(s.rule_image_max_px, 4000);
+        assert_eq!(s.rule_image_max_count, 3);
     }
 
     #[test]
@@ -314,15 +336,54 @@ mod tests {
         assert_eq!(load(dir.path()).0.layout, good);
     }
 
+    /// 리뷰 I-1: 읽지 못하는 settings.json(잠금·권한 등)을 기본값으로 덮어쓰면 안 된다.
     #[test]
-    fn save_layout_to_restores_memory_when_save_fails() {
+    fn save_layout_to_refuses_when_file_unreadable_and_keeps_memory() {
         let dir = tempfile::tempdir().unwrap();
-        std::fs::create_dir(settings_path(dir.path())).unwrap(); // 파일 자리에 폴더 → 저장 실패
+        std::fs::create_dir(settings_path(dir.path())).unwrap(); // 파일 자리에 폴더 → 읽기 실패
         let state = SettingsState(Mutex::new(Settings::default()));
         let good = Layout { columns: vec![1.5, 1.0, 0.7], ..Layout::default() };
         let err = save_layout_to(&state, dir.path(), good).unwrap_err();
-        assert!(err.starts_with("설정을 저장하지 못했습니다"), "{err}");
+        assert!(err.starts_with("설정 파일을 읽지 못해 칸 크기를 저장하지 않았습니다"), "{err}");
         assert_eq!(state.0.lock().unwrap().layout, Layout::default());
+        assert!(settings_path(dir.path()).is_dir());
+    }
+
+    /// 리뷰 I-1: 앱이 켜진 동안 손으로 고친 다른 값은 칸 크기 저장 뒤에도 남아야 한다.
+    #[test]
+    fn save_layout_to_keeps_other_fields_edited_on_disk() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = SettingsState(Mutex::new(Settings::default()));
+        let on_disk = r#"{"version":1,"logDir":"D:\\로그","window":{"monitor":"\\\\.\\DISPLAY2","width":1536,"height":1000},"futureKey":7}"#;
+        std::fs::write(settings_path(dir.path()), on_disk).unwrap();
+        let good = Layout { columns: vec![1.5, 1.0, 0.7], ..Layout::default() };
+        save_layout_to(&state, dir.path(), good.clone()).unwrap();
+        let v: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(settings_path(dir.path())).unwrap()).unwrap();
+        assert_eq!(v["logDir"], r"D:\로그");
+        assert_eq!(v["window"]["monitor"], r"\\.\DISPLAY2");
+        assert_eq!(v["futureKey"], 7);
+        assert_eq!(serde_json::from_value::<Layout>(v["layout"].clone()).unwrap(), good);
+        assert_eq!(state.0.lock().unwrap().layout, good);
+    }
+
+    #[test]
+    fn save_layout_to_refuses_corrupt_file() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(settings_path(dir.path()), "{ broken").unwrap();
+        let state = SettingsState(Mutex::new(Settings::default()));
+        let good = Layout { columns: vec![1.5, 1.0, 0.7], ..Layout::default() };
+        assert!(save_layout_to(&state, dir.path(), good).is_err());
+        assert_eq!(std::fs::read_to_string(settings_path(dir.path())).unwrap(), "{ broken");
+        assert_eq!(state.0.lock().unwrap().layout, Layout::default());
+    }
+
+    #[test]
+    fn sanitize_fixes_zero_rule_image_max_count() {
+        let s = Settings { rule_image_max_count: 0, ..Settings::default() };
+        let (fixed, notes) = s.sanitize();
+        assert_eq!(fixed.rule_image_max_count, 3);
+        assert_eq!(notes.len(), 1);
     }
 
     #[test]
