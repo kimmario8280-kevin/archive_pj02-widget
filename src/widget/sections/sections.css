@@ -90,3 +90,50 @@
   flex: 1;
   margin-bottom: 0;
 }
+
+/* 입력칸 여러 개 + 버튼 한 줄 (즐겨찾기·바로가기) */
+.section-row {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 6px;
+}
+
+.section-row .section-input {
+  flex: 1;
+  min-width: 0;
+  margin-bottom: 0;
+}
+
+.section-row .fav-name {
+  flex: 0 0 30%;
+}
+
+.section-button {
+  padding: 2px 8px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 6px;
+  color: inherit;
+  background: rgba(255, 255, 255, 0.12);
+  font: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.section-button:hover {
+  background: rgba(255, 255, 255, 0.2);
+}
+
+/* 클릭해서 여는 항목 (링크처럼 보이는 버튼) */
+.item-link {
+  padding: 0;
+  border: none;
+  color: inherit;
+  background: none;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.item-link:hover {
+  text-decoration: underline;
+}

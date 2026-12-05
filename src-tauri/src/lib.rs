@@ -1,5 +1,6 @@
 mod autostart;
 mod data;
+mod favorites;
 mod placement;
 mod reminders;
 mod scheduler;
@@ -63,6 +64,10 @@ pub fn run() {
             reminders::add_reminder,
             reminders::update_reminder,
             reminders::delete_reminder,
+            favorites::get_favorites,
+            favorites::add_favorite,
+            favorites::delete_favorite,
+            favorites::open_favorite,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
