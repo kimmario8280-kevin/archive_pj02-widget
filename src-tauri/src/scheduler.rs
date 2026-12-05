@@ -110,10 +110,11 @@ pub fn start(app: AppHandle) {
             let mut last_run = None; // state.json을 못 써도 같은 날 두 번 정리하지 않게
             let mut first = true; // 첫 바퀴 = 앱 시작: 캘린더를 한 번 받는다
             let mut day = Local::now().date_naive();
+            let mut calendar_last = None; // state.json을 못 써도 같은 시각에 다시 받지 않게
             loop {
                 let (at, calendar_times) = task_times(&app);
                 let now = Local::now().naive_local();
-                crate::calendar::on_scheduler_tick(&app, first, &mut day, now, &calendar_times);
+                crate::calendar::on_scheduler_tick(&app, first, &mut day, &mut calendar_last, now, &calendar_times);
                 first = false;
                 todos::run_cleanup_if_due(&app, &mut last_run, Local::now().naive_local(), at);
                 let mut wake_times = calendar_times;

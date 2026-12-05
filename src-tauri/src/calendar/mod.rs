@@ -119,7 +119,15 @@ pub async fn refresh_calendar(app: AppHandle) -> Result<CalendarStatus, String> 
     .await
 }
 
-/// 주소 저장: 검사 → (예전 주소가 있었으면 그 캐시·기록 삭제) → 저장 → 바로 갱신.
+/// 새 주소 저장(`save`) → 성공하면 옛 캐시·기록을 **항상** 지운다(설계: 새 주소가 실패해도
+/// 다른 캘린더의 옛 일정이 보이지 않게). 예전 주소를 읽을 수 있었는지와 상관없다.
+/// 저장이 실패하면 아무것도 지우지 않는다(옛 주소·옛 캐시가 그대로 짝을 이룸).
+fn replace_url(dir: &std::path::Path, save: impl FnOnce() -> Result<(), fetch::FailKind>) -> Result<(), String> {
+    save().map_err(|k| k.code())?;
+    forget_calendar(dir)
+}
+
+/// 주소 저장: 검사 → 저장 → 옛 캐시·기록 삭제 → 바로 갱신.
 /// 오류는 고정 문구(`fetch::URL_RULE`) 또는 종류 코드뿐 — 입력한 주소를 되풀이하지 않는다.
 #[tauri::command]
 pub async fn set_ics_url(app: AppHandle, url: String) -> Result<CalendarStatus, String> {
@@ -131,10 +139,7 @@ pub async fn set_ics_url(app: AppHandle, url: String) -> Result<CalendarStatus, 
             // 진행 중인 갱신(예전 주소)이 끝난 뒤 바꾼다 — 예전 캘린더가 새 캐시를 덮지 않게.
             let state = app.state::<CalendarState>();
             let _g = state.refreshing.lock().unwrap_or_else(|e| e.into_inner());
-            if matches!(secrets::get_ics_url(), Ok(Some(_))) {
-                forget_calendar(&dir)?;
-            }
-            secrets::set_ics_url(&url).map_err(|k| k.code())?;
+            replace_url(&dir, || secrets::set_ics_url(&url))?;
         }
         run_refresh(&app);
         status(&app)
@@ -161,17 +166,57 @@ pub async fn clear_ics_url(app: AppHandle) -> Result<CalendarStatus, String> {
     .await
 }
 
-/// 스케줄러 한 바퀴의 캘린더 몫: 첫 바퀴이거나 갱신 시각이 지났으면 받고,
-/// 날짜가 바뀌었으면(자정) 다운로드 없이 화면만 다시 그리게 한다.
-pub fn on_scheduler_tick(app: &AppHandle, first: bool, day: &mut chrono::NaiveDate, now: NaiveDateTime, times: &[chrono::NaiveTime]) {
+/// 스케줄러 한 바퀴에서 캘린더가 할 일.
+#[derive(Debug, PartialEq)]
+enum Tick {
+    /// 받는다(첫 바퀴 또는 갱신 시각이 지남)
+    Refresh,
+    /// 날짜만 바뀜(자정) → 다운로드 없이 화면만 다시 그리게
+    Redraw,
+    Nothing,
+}
+
+/// `file_last`는 state.json의 마지막 시도, `mem_last`는 이 프로세스의 마지막 시도.
+/// state.json을 못 써도 같은 시각에 다시 받지 않도록 둘 중 늦은 것을 본다(할일 정리의 `last_run`과 같은 장치).
+fn tick_action(
+    first: bool,
+    file_last: Option<NaiveDateTime>,
+    mem_last: Option<NaiveDateTime>,
+    day: chrono::NaiveDate,
+    now: NaiveDateTime,
+    times: &[chrono::NaiveTime],
+) -> Tick {
+    if first || scheduler::refresh_due(file_last.max(mem_last), now, times) {
+        Tick::Refresh
+    } else if scheduler::date_changed(day, now) {
+        Tick::Redraw
+    } else {
+        Tick::Nothing
+    }
+}
+
+/// 스케줄러 한 바퀴의 캘린더 몫. `mem_last`는 스케줄러 스레드가 들고 있는 마지막 시도 시각.
+pub fn on_scheduler_tick(
+    app: &AppHandle,
+    first: bool,
+    day: &mut chrono::NaiveDate,
+    mem_last: &mut Option<NaiveDateTime>,
+    now: NaiveDateTime,
+    times: &[chrono::NaiveTime],
+) {
     let Ok(dir) = data_dir(app) else { return };
-    let last = load_state(&state_path(&dir)).last_calendar_attempt;
-    if first || scheduler::refresh_due(last, now, times) {
-        run_refresh(app);
-    } else if scheduler::date_changed(*day, now) {
-        if let Err(e) = app.emit(UPDATED_EVENT, ()) {
-            startup_log::problem(&dir, &format!("{UPDATED_EVENT} 알림 실패: {e}"));
+    let file_last = load_state(&state_path(&dir)).last_calendar_attempt;
+    match tick_action(first, file_last, *mem_last, *day, now, times) {
+        Tick::Refresh => {
+            *mem_last = Some(now);
+            run_refresh(app);
         }
+        Tick::Redraw => {
+            if let Err(e) = app.emit(UPDATED_EVENT, ()) {
+                startup_log::problem(&dir, &format!("{UPDATED_EVENT} 알림 실패: {e}"));
+            }
+        }
+        Tick::Nothing => {}
     }
     *day = now.date();
 }
@@ -199,6 +244,59 @@ mod tests {
         let out = try_refresh(&state, || Outcome { ok: false, error: Some("network".into()) });
         assert_eq!(out, Some(Outcome { ok: false, error: Some("network".into()) }));
         assert!(state.refreshing.try_lock().is_ok(), "끝나면 잠금이 풀린다");
+    }
+
+    fn at(d: u32, h: u32, m: u32) -> NaiveDateTime {
+        chrono::NaiveDate::from_ymd_opt(2026, 12, d).unwrap().and_hms_opt(h, m, 0).unwrap()
+    }
+    fn times() -> [chrono::NaiveTime; 2] {
+        [chrono::NaiveTime::from_hms_opt(8, 0, 0).unwrap(), chrono::NaiveTime::from_hms_opt(12, 0, 0).unwrap()]
+    }
+    fn day(d: u32) -> chrono::NaiveDate {
+        chrono::NaiveDate::from_ymd_opt(2026, 12, d).unwrap()
+    }
+
+    /// 최종 리뷰 I-1: state.json 저장이 실패해도(파일 기록 None) 메모리 기록으로 같은 시각에 다시 받지 않는다.
+    #[test]
+    fn state_save_failure_does_not_repeat_download() {
+        assert_eq!(tick_action(false, None, Some(at(9, 8, 0)), day(9), at(9, 8, 5), &times()), Tick::Nothing);
+        assert_eq!(tick_action(false, None, None, day(9), at(9, 8, 5), &times()), Tick::Refresh);
+        assert_eq!(tick_action(false, None, Some(at(9, 8, 0)), day(9), at(9, 12, 0), &times()), Tick::Refresh);
+    }
+
+    #[test]
+    fn tick_first_refreshes_and_midnight_only_redraws() {
+        assert_eq!(tick_action(true, Some(at(9, 12, 0)), None, day(9), at(9, 13, 0), &times()), Tick::Refresh);
+        assert_eq!(tick_action(false, Some(at(13, 12, 0)), None, day(13), at(14, 0, 0), &times()), Tick::Redraw);
+        assert_eq!(tick_action(false, Some(at(14, 0, 0)), None, day(14), at(14, 0, 5), &times()), Tick::Nothing);
+    }
+
+    fn old_calendar(dir: &std::path::Path) {
+        cache::save_cache(&cache::cache_path(dir), &cache::CalendarCache::default()).unwrap();
+        let ((), r) = update_state(&state_path(dir), |s| {
+            s.last_calendar_success = Some(at(9, 8, 0));
+            s.last_calendar_error = Some("network".into());
+        });
+        r.unwrap();
+    }
+
+    /// 최종 리뷰 M-1·M-2(→Important): 예전 주소를 읽지 못했어도 옛 캐시는 지운다, 그리고 저장이 먼저.
+    #[test]
+    fn replace_url_forgets_old_calendar_after_saving() {
+        let dir = tempfile::tempdir().unwrap();
+        old_calendar(dir.path());
+        replace_url(dir.path(), || Ok(())).unwrap();
+        assert!(!cache::cache_path(dir.path()).exists());
+        let s = load_state(&state_path(dir.path()));
+        assert_eq!((s.last_calendar_success, s.last_calendar_error), (None, None));
+    }
+
+    #[test]
+    fn replace_url_keeps_old_calendar_when_save_fails() {
+        let dir = tempfile::tempdir().unwrap();
+        old_calendar(dir.path());
+        assert_eq!(replace_url(dir.path(), || Err(fetch::FailKind::Keyring)), Err("keyring".to_string()));
+        assert!(cache::cache_path(dir.path()).exists(), "주소를 못 바꿨으면 옛 캐시도 그대로");
     }
 
     #[test]

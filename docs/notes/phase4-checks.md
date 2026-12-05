@@ -86,3 +86,22 @@ release 빌드 전에 다시 확인할 것.
 - ⏳ release 빌드 메모리 실측
 - ⏳ 실제 08:00·12:00 스케줄 갱신과 자정 탭 전환은 시각이 되어야 볼 수 있음 (단위 테스트로는 확인: `refresh_due_*`, `midnight_detected`, `sunday_to_monday_uses_cache`)
 - 명령·스케줄러 연결부는 단위 테스트가 없음(AppHandle·실제 자격 증명 필요) — 이번 수동 점검으로 대신함
+
+## 8. 최종 브랜치 리뷰 (Opus, `b4b76a3..1b20b85`)
+
+판정: **병합 가능** — Critical 0, Important 1, Minor 7. Review Focus 5개 모두 통과, 틀린 Ruling 없음.
+
+**고친 것** (테스트 먼저 실패 확인 → 통과, Rust 195·프론트 94):
+
+| 지적 | 등급 | 고친 내용 | 테스트 |
+|------|------|-----------|--------|
+| state.json 저장이 계속 실패하면 08:00 이후 5분마다 다시 다운로드 | Important | 스케줄러가 마지막 시도 시각을 메모리에도 들고, 파일 기록과 늦은 쪽으로 판단(할일 정리 `last_run`과 같은 장치) | `state_save_failure_does_not_repeat_download`, `tick_first_refreshes_and_midnight_only_redraws` |
+| 예전 주소를 읽지 못했으면 주소를 바꿔도 옛 캐시가 남음 → 새 주소 첫 갱신이 실패하면 **다른 캘린더 일정**이 보임 (설계 위반) | Minor → **Important로 올림** | 새 주소 저장 성공 뒤 **항상** 옛 캐시·기록 삭제 | `replace_url_forgets_old_calendar_after_saving` |
+| 삭제 → 저장 순서가 설계(저장 → 삭제)와 반대 | Minor → 위와 함께 | 저장이 실패하면 아무것도 지우지 않음 | `replace_url_keeps_old_calendar_when_save_fails` |
+
+**미룬 Minor** (고치지 않음):
+- 버전 필드가 빠진 settings.json(손으로 만든 파일)은 v2로 읽혀 13:00이 남음
+- 위치·크기나 단축키 상태를 못 불러오면 ⚙ 캘린더 묶음도 안 보임
+- 오늘일정 칸 오류가 코드(`io`) 그대로 보임
+- `load()` 응답이 순서가 뒤바뀌어 도착하면 ↻가 다음 이벤트까지 비활성으로 남을 수 있음(확률 낮음)
+- 주소가 없어도 시작·정해진 시각에 갱신을 시도해 `noUrl`을 기록함(무해, 설계는 "주소가 있으면")
