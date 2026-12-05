@@ -246,7 +246,7 @@ fn raw_value(p: &Property<'_>, v: &str) -> Result<(NaiveDateTime, Zone), String>
 }
 
 /// 벽시계 시각 → UTC. 겹치는 시각(DST 끝)은 앞의 것, 없는 시각(DST 시작 틈)은 1시간 뒤.
-fn resolve_local(tz: &impl TimeZone, n: NaiveDateTime) -> DateTime<Utc> {
+pub(crate) fn resolve_local(tz: &impl TimeZone, n: NaiveDateTime) -> DateTime<Utc> {
     tz.from_local_datetime(&n)
         .earliest()
         .or_else(|| tz.from_local_datetime(&(n + Duration::hours(1))).earliest())
@@ -293,7 +293,7 @@ fn add_duration(start: &EventTime, d: Duration) -> EventTime {
 }
 
 /// 일정 시각 → UTC (종일은 그 날 로컬 00:00).
-fn to_utc(t: &EventTime, local: &impl TimeZone) -> DateTime<Utc> {
+pub(crate) fn to_utc(t: &EventTime, local: &impl TimeZone) -> DateTime<Utc> {
     match t {
         EventTime::At(t) => *t,
         EventTime::Date(d) => resolve_local(local, d.and_hms_opt(0, 0, 0).expect("midnight")),

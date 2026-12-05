@@ -2,4 +2,6 @@
 // Task 7에서 명령·스케줄러에 연결될 때까지 쓰는 곳이 테스트뿐이라 경고를 끈다.
 #![allow(dead_code)]
 
+pub mod cache;
 pub mod parse;
+pub mod view;
