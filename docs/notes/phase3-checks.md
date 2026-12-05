@@ -95,6 +95,8 @@ Fable 모델은 사용 크레딧 부족(429)으로 실행되지 않아 Opus로 �
 
 ## 7. 미룬 항목 · 알아 둘 것
 
+- ⚠ **(2026-12-05 나중에 발견) 이 문서의 "설치본" 점검은 모두 Claude 앱의 가상 AppData 기준이다.** Claude 셸에서 `/S`로 설치·실행해서 `%LOCALAPPDATA%`·`%APPDATA%`가 `Packages\Claude_pzs8sxrjxfjjc\LocalCache\`로 갈라졌다. 사용자가 바탕 화면에서 실행한 위젯은 실제 폴더(기본 설정, 이미지 없음)를 읽어 주 모니터에 떴다. 사용자가 탐색기에서 직접 설치(13:50)하고, 이미지 2장·목록·칸 비율을 실제 폴더로 옮겼다. 사용자 결정으로 **주 모니터 사용**(`window.monitor = null`), 위치 이동은 설정 화면에서 하기로 함 → [settings-window-handoff.md](settings-window-handoff.md).
+
 - **크게 보기 후 메모리가 내려가지 않음** (4장) — 사용자 결정으로 받아들였다. 신경 쓰이면 오버레이를 닫을 때 이미지 `src`를 비우는 방법 등을 검토.
 - **배율이 다른 모니터**에서의 창 크기·위치는 미검증 (이 PC는 모두 100%).
 - **release 빌드는 CSP 때문에 asset 주소를 `fetch`할 수 없다**(`connect-src`에 asset 없음, "Failed to fetch"). scope 확인은 `Image` 로드로 해야 한다. dev는 `fetch`로 403/200이 보인다. 화면 표시(`<img>`)는 `img-src`에 asset이 있어 정상.
