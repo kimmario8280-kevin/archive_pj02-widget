@@ -52,7 +52,7 @@ impl Default for Settings {
 }
 
 /// 창 최소 크기(논리 픽셀). 이보다 작으면 기본 크기로 고친다.
-const MIN_WINDOW: (f64, f64) = (400.0, 300.0);
+pub const MIN_WINDOW: (f64, f64) = (400.0, 300.0);
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase", default)]

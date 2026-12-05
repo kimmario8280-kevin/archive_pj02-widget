@@ -49,3 +49,24 @@ export function getSettings(): Promise<Settings> {
 }
 
 export const saveLayout = (layout: Layout) => invoke<null>("save_layout", { layout });
+
+/** 설정 패널 모니터 목록 한 줄. Rust `window_place::MonitorView` (작업 영역 크기, 논리 px). */
+export interface MonitorView {
+  name: string | null;
+  primary: boolean;
+  width: number;
+  height: number;
+}
+
+/** `apply_window` 결과. Rust `window_place::ApplyResult`. */
+export interface ApplyResult {
+  width: number;
+  height: number;
+  shrunk: boolean;
+  monitorMissing: boolean;
+  saveError: string | null;
+}
+
+export const listMonitors = () => invoke<MonitorView[]>("list_monitors");
+
+export const applyWindow = (window: WindowSettings) => invoke<ApplyResult>("apply_window", { window });
