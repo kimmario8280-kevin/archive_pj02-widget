@@ -188,3 +188,85 @@
   max-height: 100%;
   object-fit: contain;
 }
+
+/* 오늘일정 (4단계) */
+.cal-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.cal-tabs {
+  display: flex;
+  gap: 2px;
+  margin-right: auto;
+}
+
+.cal-tabs button,
+.cal-refresh {
+  padding: 2px 8px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 6px;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+}
+
+.cal-tabs button[aria-selected="true"] {
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.cal-refresh:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.cal-updated {
+  color: rgba(255, 255, 255, 0.55);
+  font-size: 12px;
+}
+
+.cal-item {
+  display: flex;
+  gap: 8px;
+  padding: 2px 0;
+}
+
+.cal-time {
+  flex: none;
+  min-width: 78px;
+  color: rgba(255, 255, 255, 0.7);
+  font-variant-numeric: tabular-nums;
+}
+
+.cal-title {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.cal-item.is-past,
+.cal-day.is-past {
+  opacity: 0.45;
+}
+
+.cal-next {
+  margin: 0 0 4px;
+  color: #f5c451;
+  font-size: 12px;
+}
+
+.cal-day + .cal-day {
+  margin-top: 6px;
+}
+
+.cal-day-title {
+  margin: 0 0 2px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.cal-day-title.is-today {
+  color: #8ab4ff;
+}

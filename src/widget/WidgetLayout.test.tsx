@@ -15,6 +15,12 @@ beforeEach(() =>
     get_favorites: [],
     get_shortcuts: [],
     get_rule_images: [],
+    get_calendar_view: {
+      hasCache: false,
+      today: { date: "2026-12-09", isToday: true, isPast: false, known: false, events: [] },
+      week: { isNext: false, days: [] },
+    },
+    get_calendar_status: { hasUrl: false, refreshing: false, lastSuccess: null, lastAttempt: null, lastError: null },
     save_layout: null,
     // 설정 패널(⚙)이 열릴 때 부르는 명령들
     get_settings: {

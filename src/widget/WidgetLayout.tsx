@@ -1,5 +1,6 @@
 import { useRef, useState, type ComponentType, type CSSProperties, type PointerEvent } from "react";
 import { saveLayout, type Layout } from "../api/settings";
+import { CalendarSection } from "./sections/CalendarSection";
 import { FavoriteSection } from "./sections/FavoriteSection";
 import { RuleImageSection } from "./sections/RuleImageSection";
 import { ShortcutSection } from "./sections/ShortcutSection";
@@ -17,6 +18,7 @@ const COLUMNS: [string, string][] = [
 
 /** 섹션 제목 → 본문. 아직 없는 섹션은 제목만 보인다. */
 const BODIES: Partial<Record<string, ComponentType>> = {
+  오늘일정: CalendarSection,
   할일: TodoSection,
   "개인 Rule": RuleImageSection,
   "오늘 잊지 말아야 할 내용": ReminderSection,
