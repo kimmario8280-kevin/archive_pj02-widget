@@ -1,4 +1,5 @@
 mod autostart;
+mod calendar;
 mod data;
 mod favorites;
 mod hotkey;
@@ -7,6 +8,7 @@ mod placement;
 mod reminders;
 mod rule_images;
 mod scheduler;
+mod secrets;
 mod settings;
 mod shortcuts;
 mod startup_log;
@@ -52,7 +54,9 @@ pub fn run() {
             place_and_show(app.handle(), &data_dir);
             app.manage(hotkey::HotkeyState(Mutex::new(hotkey::HotkeyStatus::default())));
             hotkey::init(app.handle(), &data_dir);
-            // 시작하자마자 한 번 확인(꺼져 있던 동안 놓친 아침 정리) → 이후 최대 5분 간격.
+            // 스케줄러가 캘린더 갱신 잠금을 쓰므로 그 전에 둔다.
+            app.manage(calendar::CalendarState::default());
+            // 시작하자마자 한 번 확인(꺼져 있던 동안 놓친 아침 정리·캘린더) → 이후 최대 5분 간격.
             scheduler::start(app.handle().clone());
             Ok(())
         })
@@ -66,11 +70,13 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             settings::get_settings,
             settings::save_layout,
+            settings::set_calendar_refresh_times,
             window_place::list_monitors,
             window_place::apply_window,
             hotkey::get_hotkey_status,
             hotkey::set_hotkey,
             hotkey::set_hotkey_recording,
+            tray::bring_widget_to_front,
             todos::get_todos,
             todos::add_todo,
             todos::toggle_todo,
@@ -91,6 +97,11 @@ pub fn run() {
             rule_images::add_rule_image,
             rule_images::replace_rule_image,
             rule_images::delete_rule_image,
+            calendar::get_calendar_view,
+            calendar::get_calendar_status,
+            calendar::refresh_calendar,
+            calendar::set_ics_url,
+            calendar::clear_ics_url,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

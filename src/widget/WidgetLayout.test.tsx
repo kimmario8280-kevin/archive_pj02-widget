@@ -15,7 +15,14 @@ beforeEach(() =>
     get_favorites: [],
     get_shortcuts: [],
     get_rule_images: [],
+    get_calendar_view: {
+      hasCache: false,
+      today: { date: "2026-12-09", isToday: true, isPast: false, known: false, events: [] },
+      week: { isNext: false, days: [] },
+    },
+    get_calendar_status: { hasUrl: false, refreshing: false, lastSuccess: null, lastAttempt: null, lastError: null },
     save_layout: null,
+    bring_widget_to_front: null,
     // 설정 패널(⚙)이 열릴 때 부르는 명령들
     get_settings: {
       window: { monitor: null, anchor: "center", width: 1536, height: 1000 },
@@ -113,6 +120,15 @@ test("gear_opens_and_closes_panel", async () => {
   await screen.findByRole("combobox", { name: "모니터" });
   fireEvent.click(screen.getByRole("button", { name: "닫기" }));
   expect(screen.queryByRole("heading", { name: "설정" })).not.toBeInTheDocument();
+});
+
+test("gear_brings_widget_to_front", async () => {
+  render(<WidgetLayout opacity={0.85} layout={DEFAULT_LAYOUT} />);
+  const fronts = () => vi.mocked(invoke).mock.calls.filter(([cmd]) => cmd === "bring_widget_to_front");
+  expect(fronts()).toHaveLength(0);
+  fireEvent.click(screen.getByRole("button", { name: "설정" }));
+  expect(fronts()).toHaveLength(1);
+  await screen.findByRole("combobox", { name: "모니터" });
 });
 
 test("누르기만 하고 움직이지 않으면 저장하지 않는다", () => {

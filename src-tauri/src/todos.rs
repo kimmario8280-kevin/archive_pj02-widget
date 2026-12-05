@@ -120,8 +120,7 @@ pub fn cleanup_if_due(
     now: NaiveDateTime,
     at: NaiveTime,
 ) -> Result<Option<Cleaned>, String> {
-    let mut state = scheduler::load_state(state_path);
-    let last = state.last_todo_cleanup.max(*last_run);
+    let last = scheduler::load_state(state_path).last_todo_cleanup.max(*last_run);
     if !scheduler::cleanup_due(last, now, at) {
         return Ok(None);
     }
@@ -130,8 +129,9 @@ pub fn cleanup_if_due(
         Ok(d.todos.clone())
     })?;
     *last_run = Some(now.date());
-    state.last_todo_cleanup = Some(now.date());
-    let state_error = scheduler::save_state(state_path, &state)
+    // 정리 날짜만 바꾼다: 캘린더 기록(같은 파일)은 update_state가 다시 읽어 그대로 둔다.
+    let ((), saved) = scheduler::update_state(state_path, |s| s.last_todo_cleanup = Some(now.date()));
+    let state_error = saved
         .err()
         .map(|e| format!("정리 날짜를 저장하지 못했습니다: {e}"));
     Ok(Some(Cleaned { todos, state_error }))
@@ -304,7 +304,11 @@ mod tests {
                 toggle(&mut d.todos, &id, now(10, 0)).map(|_| ())
             })
             .unwrap();
-        scheduler::save_state(&state, &scheduler::RunState { version: 1, last_todo_cleanup: NaiveDate::from_ymd_opt(2026, 12, 3) }).unwrap();
+        scheduler::save_state(
+            &state,
+            &scheduler::RunState { last_todo_cleanup: NaiveDate::from_ymd_opt(2026, 12, 3), ..scheduler::RunState::default() },
+        )
+        .unwrap();
 
         assert_eq!(cleanup_if_due(&store, &state, &mut None, at(3, 18, 0), six).unwrap(), None); // 오늘은 이미 정리함
         assert_eq!(cleanup_if_due(&store, &state, &mut None, at(4, 5, 59), six).unwrap(), None); // 정리 시각 전
@@ -315,6 +319,32 @@ mod tests {
         assert_eq!(cleanup_if_due(&store, &state, &mut None, at(4, 7, 0), six).unwrap(), None); // 하루 한 번
         let (reopened, _) = DataStore::open(dir.path());
         assert_eq!(reopened.read(|d| d.todos.len()), 1);
+    }
+
+    /// 4단계: 아침 정리가 state.json의 캘린더 기록을 지우지 않는다.
+    #[test]
+    fn todo_cleanup_keeps_calendar_fields() {
+        use chrono::{NaiveDate, NaiveTime};
+        let dir = tempfile::tempdir().unwrap();
+        let (store, _) = DataStore::open(dir.path());
+        let state = scheduler::state_path(dir.path());
+        let success = NaiveDate::from_ymd_opt(2026, 12, 3).unwrap().and_hms_opt(12, 0, 0).unwrap();
+        scheduler::save_state(
+            &state,
+            &scheduler::RunState {
+                last_calendar_success: Some(success),
+                last_calendar_error: Some("network".into()),
+                ..scheduler::RunState::default()
+            },
+        )
+        .unwrap();
+        let at = NaiveDate::from_ymd_opt(2026, 12, 4).unwrap().and_hms_opt(7, 0, 0).unwrap();
+        let six = NaiveTime::from_hms_opt(6, 0, 0).unwrap();
+        cleanup_if_due(&store, &state, &mut None, at, six).unwrap().unwrap();
+        let s = scheduler::load_state(&state);
+        assert_eq!(s.last_todo_cleanup, NaiveDate::from_ymd_opt(2026, 12, 4));
+        assert_eq!(s.last_calendar_success, Some(success));
+        assert_eq!(s.last_calendar_error.as_deref(), Some("network"));
     }
 
     #[test]

@@ -36,6 +36,7 @@ function setup(over: Record<string, unknown> = {}) {
     get_settings: SETTINGS,
     list_monitors: MONITORS,
     get_hotkey_status: STATUS,
+    get_calendar_status: { hasUrl: false, refreshing: false, lastSuccess: null, lastAttempt: null, lastError: null },
     apply_window: OK,
     set_hotkey_recording: null,
     ...over,

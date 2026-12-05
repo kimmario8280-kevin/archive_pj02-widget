@@ -10,6 +10,7 @@ import {
   type HotkeyStatus,
   type MonitorView,
 } from "../../api/settings";
+import { CalendarSettings } from "./CalendarSettings";
 import { comboFromEvent, formatCombo } from "./hotkey";
 import "../sections/sections.css";
 import "./SettingsPanel.css";
@@ -311,6 +312,8 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
             <p className="settings-hint">누를 때마다 위젯이 맨 앞 ↔ 바닥으로 바뀌어요.</p>
           </section>
         )}
+
+        {status && <CalendarSettings />}
       </div>
     </div>
   );

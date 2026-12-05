@@ -32,12 +32,15 @@ pub struct Settings {
 
 pub const DEFAULT_HOTKEY: &str = "Ctrl+Alt+W";
 
+/// 설정 파일 형식 버전. 2 = 캘린더 갱신 기본값 13:00 → 12:00 (2026-12-05).
+pub const SETTINGS_VERSION: u32 = 2;
+
 impl Default for Settings {
     fn default() -> Self {
         Self {
-            version: 1,
+            version: SETTINGS_VERSION,
             todo_cleanup_time: "06:00".into(),
-            calendar_refresh_times: vec!["08:00".into(), "13:00".into()],
+            calendar_refresh_times: vec!["08:00".into(), "12:00".into()],
             log_dir: None,
             opacity: 0.85,
             locked: true,
@@ -129,6 +132,34 @@ pub fn parse_hhmm(s: &str) -> Option<NaiveTime> {
     NaiveTime::from_hms_opt(num(&b[0..2])?, num(&b[3..5])?, 0)
 }
 
+/// 캘린더 갱신 시각: 정확히 2개, 각각 HH:MM, 서로 달라야 한다.
+pub fn validate_refresh_times(times: &[String]) -> Result<(), String> {
+    if times.len() != 2 {
+        return Err("갱신 시각은 2개여야 합니다".into());
+    }
+    if times.iter().any(|t| parse_hhmm(t).is_none()) {
+        return Err("갱신 시각은 HH:MM 형식이어야 합니다".into());
+    }
+    if times[0] == times[1] {
+        return Err("갱신 시각 2개가 서로 달라야 합니다".into());
+    }
+    Ok(())
+}
+
+/// 옛 형식 설정을 1회 전환한다. v1의 옛 기본값 `["08:00","13:00"]`만 `["08:00","12:00"]`로 바꾸고
+/// (사용자가 직접 고른 값은 두고) 버전을 올린다. 갱신 시각을 바꿨으면 설명을 돌려준다.
+pub fn migrate(mut s: Settings) -> (Settings, Option<String>) {
+    let mut note = None;
+    if s.version < 2 {
+        if s.calendar_refresh_times == ["08:00", "13:00"] {
+            s.calendar_refresh_times = vec!["08:00".into(), "12:00".into()];
+            note = Some("calendarRefreshTimes 옛 기본값 08:00·13:00을 08:00·12:00으로 바꿉니다".into());
+        }
+        s.version = SETTINGS_VERSION;
+    }
+    (s, note)
+}
+
 impl Settings {
     /// 잘못된 값을 기본값(또는 허용 범위)으로 고친다. 고친 항목마다 설명 한 줄을 돌려준다.
     /// 설정을 읽을 때 쓰고, 5단계의 설정 저장 명령도 같은 함수를 쓴다.
@@ -150,9 +181,9 @@ impl Settings {
             ));
             self.todo_cleanup_time = d.todo_cleanup_time;
         }
-        if self.calendar_refresh_times.iter().any(|t| parse_hhmm(t).is_none()) {
+        if let Err(e) = validate_refresh_times(&self.calendar_refresh_times) {
             notes.push(format!(
-                "calendarRefreshTimes {:?}에 HH:MM이 아닌 값이 있어 {:?}로 바꿉니다",
+                "calendarRefreshTimes {:?}: {e} — {:?}로 바꿉니다",
                 self.calendar_refresh_times, d.calendar_refresh_times
             ));
             self.calendar_refresh_times = d.calendar_refresh_times;
@@ -227,9 +258,12 @@ pub fn load(app_data_dir: &Path) -> (Settings, Vec<String>) {
 pub fn init(app_data_dir: &Path) -> (Settings, Vec<String>) {
     let path = settings_path(app_data_dir);
     let (loaded, mut notes) = load(app_data_dir);
+    let old_version = loaded.version;
     let (settings, fixes) = loaded.sanitize();
-    let fixed_something = !fixes.is_empty();
+    let (settings, migrated) = migrate(settings);
+    let fixed_something = !fixes.is_empty() || settings.version != old_version;
     notes.extend(fixes);
+    notes.extend(migrated);
     if fixed_something || !path.exists() {
         if let Err(e) = store::save_atomic(&path, &settings) {
             notes.push(format!("설정을 저장하지 못했습니다: {e}"));
@@ -286,6 +320,25 @@ pub fn save_key_to<T: Serialize + Clone>(
     Ok(())
 }
 
+/// ⚙ 캘린더 갱신 시각 저장. 검사 → `calendarRefreshTimes` 키만 저장.
+pub fn set_refresh_times_to(state: &SettingsState, app_data_dir: &Path, times: Vec<String>) -> Result<(), String> {
+    validate_refresh_times(&times)?;
+    save_key_to(state, app_data_dir, "calendarRefreshTimes", &times, "갱신 시각", |s, v| {
+        s.calendar_refresh_times = v
+    })
+}
+
+#[tauri::command(async)]
+pub fn set_calendar_refresh_times(
+    app: tauri::AppHandle,
+    state: tauri::State<SettingsState>,
+    times: Vec<String>,
+) -> Result<(), String> {
+    use tauri::Manager;
+    let dir = app.path().app_data_dir().map_err(|e| format!("설정을 저장하지 못했습니다: {e}"))?;
+    set_refresh_times_to(&state, &dir, times)
+}
+
 #[tauri::command(async)]
 pub fn save_layout(
     app: tauri::AppHandle,
@@ -304,9 +357,9 @@ mod tests {
     #[test]
     fn defaults_match_spec() {
         let s = Settings::default();
-        assert_eq!(s.version, 1);
+        assert_eq!(s.version, 2);
         assert_eq!(s.todo_cleanup_time, "06:00");
-        assert_eq!(s.calendar_refresh_times, vec!["08:00", "13:00"]);
+        assert_eq!(s.calendar_refresh_times, vec!["08:00", "12:00"]);
         assert_eq!(s.log_dir, None);
         assert_eq!(s.opacity, 0.85);
         assert!(s.locked && !s.click_through);
@@ -481,7 +534,7 @@ mod tests {
         let (fixed, notes) = s.sanitize();
         assert_eq!(fixed.opacity, 1.0);
         assert_eq!(fixed.todo_cleanup_time, "06:00");
-        assert_eq!(fixed.calendar_refresh_times, vec!["08:00", "13:00"]);
+        assert_eq!(fixed.calendar_refresh_times, vec!["08:00", "12:00"]);
         assert_eq!(fixed.log_dir, None);
         assert_eq!(notes.len(), 4);
     }
@@ -592,5 +645,72 @@ mod tests {
     fn load_from_empty_dir_returns_defaults() {
         let dir = tempfile::tempdir().unwrap();
         assert_eq!(load(dir.path()), (Settings::default(), vec![]));
+    }
+
+    #[test]
+    fn default_refresh_times_are_8_and_12() {
+        let s = Settings::default();
+        assert_eq!(s.calendar_refresh_times, vec!["08:00", "12:00"]);
+        assert_eq!(s.version, 2);
+    }
+
+    #[test]
+    fn migrate_v1_old_default_becomes_12() {
+        let s = Settings { version: 1, calendar_refresh_times: vec!["08:00".into(), "13:00".into()], ..Settings::default() };
+        let (m, note) = migrate(s);
+        assert_eq!(m.calendar_refresh_times, vec!["08:00", "12:00"]);
+        assert_eq!(m.version, 2);
+        assert!(note.is_some());
+    }
+
+    #[test]
+    fn migrate_v1_keeps_user_value() {
+        let s = Settings { version: 1, calendar_refresh_times: vec!["07:30".into(), "18:00".into()], ..Settings::default() };
+        let (m, note) = migrate(s);
+        assert_eq!(m.calendar_refresh_times, vec!["07:30", "18:00"]);
+        assert_eq!(m.version, 2);
+        assert!(note.is_none());
+    }
+
+    #[test]
+    fn migrate_v2_never_touches_13() {
+        let s = Settings { version: 2, calendar_refresh_times: vec!["08:00".into(), "13:00".into()], ..Settings::default() };
+        assert_eq!(migrate(s).0.calendar_refresh_times, vec!["08:00", "13:00"]);
+    }
+
+    #[test]
+    fn refresh_times_must_be_two_distinct_hhmm() {
+        assert!(validate_refresh_times(&["08:00".into(), "12:00".into()]).is_ok());
+        assert!(validate_refresh_times(&["08:00".into()]).is_err());
+        assert!(validate_refresh_times(&["08:00".into(), "08:00".into()]).is_err());
+        assert!(validate_refresh_times(&["8:00".into(), "12:00".into()]).is_err());
+    }
+
+    #[test]
+    fn sanitize_fixes_wrong_count() {
+        let s = Settings { calendar_refresh_times: vec!["08:00".into()], ..Settings::default() };
+        let (f, notes) = s.sanitize();
+        assert_eq!(f.calendar_refresh_times, vec!["08:00", "12:00"]);
+        assert!(!notes.is_empty());
+    }
+
+    #[test]
+    fn init_migrates_once_and_saves_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = settings_path(dir.path());
+        std::fs::write(&path, r#"{"version":1,"calendarRefreshTimes":["08:00","13:00"]}"#).unwrap();
+        let (s, notes) = init(dir.path());
+        assert_eq!(s.calendar_refresh_times, vec!["08:00", "12:00"]);
+        assert!(!notes.is_empty());
+        let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(v["version"], 2);
+        assert_eq!(v["calendarRefreshTimes"], serde_json::json!(["08:00", "12:00"]));
+
+        // 사용자가 v2에서 13:00을 고른 경우: 다시 init해도 그대로
+        std::fs::write(&path, r#"{"version":2,"calendarRefreshTimes":["08:00","13:00"]}"#).unwrap();
+        let (s, _) = init(dir.path());
+        assert_eq!(s.calendar_refresh_times, vec!["08:00", "13:00"]);
+        let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(v["calendarRefreshTimes"], serde_json::json!(["08:00", "13:00"]));
     }
 }

@@ -25,6 +25,12 @@ pub fn bring_to_front(app: &AppHandle) {
     }
 }
 
+/// ⚙ 설정을 열 때 위젯을 맨 앞으로 (프론트 명령).
+#[tauri::command]
+pub fn bring_widget_to_front(app: AppHandle) {
+    bring_to_front(&app);
+}
+
 /// 다시 다른 앱 창 아래로 깔리게 한다.
 pub fn send_to_bottom(window: &WebviewWindow) {
     FRONT.store(false, Ordering::SeqCst);
