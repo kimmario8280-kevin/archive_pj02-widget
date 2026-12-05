@@ -51,12 +51,31 @@ pub fn save_atomic<T: Serialize>(path: &Path, value: &T) -> io::Result<()> {
         let mut f = std::fs::File::create(&tmp)?;
         f.write_all(&json)?;
         f.sync_all()?;
-        std::fs::rename(&tmp, path)
+        rename_with_retry(&tmp, path)
     })();
     if written.is_err() {
         let _ = std::fs::remove_file(&tmp);
     }
     written
+}
+
+/// Windows에서는 백신·검색 색인기가 대상 파일을 삭제 공유 없이 잠깐 열고 있으면
+/// rename이 액세스 거부(5)·공유 위반(32)으로 실패한다. 그 경우만 짧게(최대 약 150ms) 다시 시도한다.
+fn rename_with_retry(from: &Path, to: &Path) -> io::Result<()> {
+    let mut delay_ms = 10;
+    loop {
+        match std::fs::rename(from, to) {
+            Err(e) if delay_ms <= 80 && is_transient_lock(&e) => {
+                std::thread::sleep(std::time::Duration::from_millis(delay_ms));
+                delay_ms *= 2;
+            }
+            other => return other,
+        }
+    }
+}
+
+fn is_transient_lock(e: &io::Error) -> bool {
+    matches!(e.raw_os_error(), Some(5) | Some(32))
 }
 
 fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
@@ -82,6 +101,25 @@ mod tests {
     struct Sample {
         a: u32,
         b: String,
+    }
+
+    /// 백신·색인기가 대상 파일을 삭제 공유 없이 잠깐 열고 있는 상황 → 잠시 뒤 저장은 성공해야 한다.
+    #[cfg(windows)]
+    #[test]
+    fn save_retries_while_target_is_briefly_locked() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("x.json");
+        save_atomic(&p, &Sample { a: 1, b: "처음".into() }).unwrap();
+        let locked = std::fs::OpenOptions::new().read(true).share_mode(1 /* FILE_SHARE_READ */).open(&p).unwrap();
+        let holder = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            drop(locked);
+        });
+        let r = save_atomic(&p, &Sample { a: 2, b: "다음".into() });
+        holder.join().unwrap();
+        r.unwrap();
+        assert_eq!(load_or_default::<Sample>(&p).unwrap().value.b, "다음");
     }
 
     #[test]

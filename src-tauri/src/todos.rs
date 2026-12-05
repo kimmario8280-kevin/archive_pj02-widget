@@ -102,34 +102,50 @@ pub fn apply_and_log(
     Ok(TodosResponse { todos, log_error })
 }
 
+/// 아침 정리 결과. `state_error`가 있으면 정리는 했지만 정리 날짜를 디스크에 남기지 못한 것.
+#[derive(Debug, PartialEq)]
+pub struct Cleaned {
+    pub todos: Vec<Todo>,
+    pub state_error: Option<String>,
+}
+
 /// 아침 정리 (FR-2.5, 2.6): 때가 됐으면 완료 항목을 지우고 정리 날짜를 남긴다.
-/// 정리했으면 남은 목록을, 할 때가 아니면 None을 돌려준다. 로그는 남기지 않는다(계획 결정 4).
+/// 정리했으면 결과를, 할 때가 아니면 None을 돌려준다. 로그는 남기지 않는다(계획 결정 4).
+/// `last_run`은 이 프로세스에서 마지막으로 정리한 날짜: state.json을 읽거나 쓰지 못해도
+/// 같은 날 두 번 정리하지 않도록 디스크 값과 함께 본다.
 pub fn cleanup_if_due(
     store: &DataStore,
     state_path: &Path,
+    last_run: &mut Option<NaiveDate>,
     now: NaiveDateTime,
     at: NaiveTime,
-) -> Result<Option<Vec<Todo>>, String> {
+) -> Result<Option<Cleaned>, String> {
     let mut state = scheduler::load_state(state_path);
-    if !scheduler::cleanup_due(state.last_todo_cleanup, now, at) {
+    let last = state.last_todo_cleanup.max(*last_run);
+    if !scheduler::cleanup_due(last, now, at) {
         return Ok(None);
     }
     let todos = store.update(|d| {
         remove_completed(&mut d.todos);
         Ok(d.todos.clone())
     })?;
+    *last_run = Some(now.date());
     state.last_todo_cleanup = Some(now.date());
-    scheduler::save_state(state_path, &state)
-        .map_err(|e| format!("정리 날짜를 저장하지 못했습니다: {e}"))?;
-    Ok(Some(todos))
+    let state_error = scheduler::save_state(state_path, &state)
+        .err()
+        .map(|e| format!("정리 날짜를 저장하지 못했습니다: {e}"));
+    Ok(Some(Cleaned { todos, state_error }))
 }
 
 /// 스케줄러가 부른다: 정리했으면 화면에 `todos-changed`를 보낸다. 실패는 startup.log에.
-pub fn run_cleanup_if_due(app: &AppHandle, now: NaiveDateTime, at: NaiveTime) {
+pub fn run_cleanup_if_due(app: &AppHandle, last_run: &mut Option<NaiveDate>, now: NaiveDateTime, at: NaiveTime) {
     let Ok(data_dir) = app.path().app_data_dir() else { return };
     let store = app.state::<DataStore>();
-    match cleanup_if_due(&store, &scheduler::state_path(&data_dir), now, at) {
-        Ok(Some(todos)) => {
+    match cleanup_if_due(&store, &scheduler::state_path(&data_dir), last_run, now, at) {
+        Ok(Some(Cleaned { todos, state_error })) => {
+            if let Some(e) = state_error {
+                startup_log::problem(&data_dir, &e);
+            }
             if let Err(e) = app.emit("todos-changed", todos) {
                 startup_log::problem(&data_dir, &format!("todos-changed 알림 실패: {e}"));
             }
@@ -163,17 +179,17 @@ pub fn get_todos(store: State<DataStore>) -> Vec<Todo> {
     store.read(|d| d.todos.clone())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn add_todo(app: AppHandle, store: State<DataStore>, settings: State<SettingsState>, text: String) -> Result<TodosResponse, String> {
     run(app, store, settings, TodoOp::Add(text))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn toggle_todo(app: AppHandle, store: State<DataStore>, settings: State<SettingsState>, id: String) -> Result<TodosResponse, String> {
     run(app, store, settings, TodoOp::Toggle(id))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn delete_todo(app: AppHandle, store: State<DataStore>, settings: State<SettingsState>, id: String) -> Result<TodosResponse, String> {
     run(app, store, settings, TodoOp::Delete(id))
 }
@@ -290,12 +306,13 @@ mod tests {
             .unwrap();
         scheduler::save_state(&state, &scheduler::RunState { version: 1, last_todo_cleanup: NaiveDate::from_ymd_opt(2026, 12, 3) }).unwrap();
 
-        assert_eq!(cleanup_if_due(&store, &state, at(3, 18, 0), six).unwrap(), None); // 오늘은 이미 정리함
-        assert_eq!(cleanup_if_due(&store, &state, at(4, 5, 59), six).unwrap(), None); // 정리 시각 전
-        let left = cleanup_if_due(&store, &state, at(4, 6, 0), six).unwrap().unwrap();
-        assert_eq!(left.iter().map(|t| t.text.as_str()).collect::<Vec<_>>(), ["남은 일"]);
+        assert_eq!(cleanup_if_due(&store, &state, &mut None, at(3, 18, 0), six).unwrap(), None); // 오늘은 이미 정리함
+        assert_eq!(cleanup_if_due(&store, &state, &mut None, at(4, 5, 59), six).unwrap(), None); // 정리 시각 전
+        let left = cleanup_if_due(&store, &state, &mut None, at(4, 6, 0), six).unwrap().unwrap();
+        assert_eq!(left.state_error, None);
+        assert_eq!(left.todos.iter().map(|t| t.text.as_str()).collect::<Vec<_>>(), ["남은 일"]);
         assert_eq!(scheduler::load_state(&state).last_todo_cleanup, NaiveDate::from_ymd_opt(2026, 12, 4));
-        assert_eq!(cleanup_if_due(&store, &state, at(4, 7, 0), six).unwrap(), None); // 하루 한 번
+        assert_eq!(cleanup_if_due(&store, &state, &mut None, at(4, 7, 0), six).unwrap(), None); // 하루 한 번
         let (reopened, _) = DataStore::open(dir.path());
         assert_eq!(reopened.read(|d| d.todos.len()), 1);
     }
@@ -312,8 +329,33 @@ mod tests {
             .unwrap();
         let at = chrono::NaiveDate::from_ymd_opt(2026, 12, 4).unwrap().and_hms_opt(7, 0, 0).unwrap();
         let six = chrono::NaiveTime::from_hms_opt(6, 0, 0).unwrap();
-        cleanup_if_due(&store, &scheduler::state_path(dir.path()), at, six).unwrap();
+        cleanup_if_due(&store, &scheduler::state_path(dir.path()), &mut None, at, six).unwrap();
         assert_eq!(store.read(|d| d.reminders.len()), 1); // FR-4.3: 자동으로 비우지 않음
+    }
+
+    /// state.json을 저장할 수 없어도 같은 날 두 번 정리하지 않는다 (FR-2.5: 낮에 완료한 항목은 다음 날 아침까지 남음).
+    #[test]
+    fn cleanup_runs_once_even_if_state_cannot_be_saved() {
+        use chrono::{NaiveDate, NaiveTime};
+        let dir = tempfile::tempdir().unwrap();
+        let (store, _) = DataStore::open(dir.path());
+        let state = scheduler::state_path(dir.path());
+        std::fs::create_dir(&state).unwrap(); // 읽기·쓰기 모두 실패하는 자리
+        let six = NaiveTime::from_hms_opt(6, 0, 0).unwrap();
+        let at = |h: u32, m: u32| NaiveDate::from_ymd_opt(2026, 12, 4).unwrap().and_hms_opt(h, m, 0).unwrap();
+        let mut last_run = None;
+
+        let first = cleanup_if_due(&store, &state, &mut last_run, at(6, 0), six).unwrap().unwrap();
+        assert!(first.state_error.unwrap().starts_with("정리 날짜를 저장하지 못했습니다")); // 정리는 하고 저장 실패만 알림
+        assert_eq!(last_run, NaiveDate::from_ymd_opt(2026, 12, 4));
+        store
+            .update(|d| {
+                let id = add(&mut d.todos, "낮에 끝낸 일".into(), now(9, 0)).id;
+                toggle(&mut d.todos, &id, now(10, 0)).map(|_| ())
+            })
+            .unwrap();
+        assert_eq!(cleanup_if_due(&store, &state, &mut last_run, at(10, 5), six).unwrap(), None);
+        assert_eq!(store.read(|d| d.todos.len()), 1); // 다음 날 아침까지 남는다
     }
 
     #[test]

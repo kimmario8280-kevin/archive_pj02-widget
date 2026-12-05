@@ -36,7 +36,7 @@ pub fn get_reminders(store: State<DataStore>) -> Vec<Reminder> {
     store.read(|d| d.reminders.clone())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn add_reminder(store: State<DataStore>, text: String) -> Result<Vec<Reminder>, String> {
     let text = clean_text(&text)?;
     change(&store, |v| {
@@ -45,13 +45,13 @@ pub fn add_reminder(store: State<DataStore>, text: String) -> Result<Vec<Reminde
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn update_reminder(store: State<DataStore>, id: String, text: String) -> Result<Vec<Reminder>, String> {
     let text = clean_text(&text)?;
     change(&store, |v| edit(v, &id, text))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn delete_reminder(store: State<DataStore>, id: String) -> Result<Vec<Reminder>, String> {
     change(&store, |v| remove(v, &id))
 }

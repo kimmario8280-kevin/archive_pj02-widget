@@ -79,23 +79,23 @@ fn delete_from(store: &DataStore, id: &str) -> Result<Vec<ShortcutView>, String>
     Ok(to_views(&list, exists))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn get_shortcuts(store: State<DataStore>) -> Vec<ShortcutView> {
     let list = store.read(|d| d.shortcuts.clone());
     to_views(&list, exists)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn add_shortcut(store: State<DataStore>, name: String, path: String) -> Result<Vec<ShortcutView>, String> {
     add_to(&store, &name, &path)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn delete_shortcut(store: State<DataStore>, id: String) -> Result<Vec<ShortcutView>, String> {
     delete_from(&store, &id)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn launch_shortcut(app: AppHandle, store: State<DataStore>, id: String) -> Result<(), String> {
     let path = store.read(|d| path_to_launch(&d.shortcuts, &id, exists))?;
     app.opener()

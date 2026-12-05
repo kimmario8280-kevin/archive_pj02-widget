@@ -83,22 +83,29 @@ pub fn not_found() -> String {
 pub struct DataStore {
     path: PathBuf,
     data: Mutex<AppData>,
+    /// 시작할 때 파일을 읽지 못했으면 false: 빈 데이터로 원본을 덮어쓰지 않도록 저장을 막는다.
+    writable: bool,
 }
 
 impl DataStore {
     /// `<app_data_dir>/data.json`을 연다. 두 번째 값은 기록할 문제(손상 보존·읽기 실패).
     pub fn open(app_data_dir: &Path) -> (DataStore, Option<String>) {
         let path = app_data_dir.join("data.json");
-        let (data, problem) = match store::load_or_default::<AppData>(&path) {
+        let (data, problem, writable) = match store::load_or_default::<AppData>(&path) {
             Ok(l) => {
                 let problem = l.preserved_corrupt.map(|p| {
                     format!("손상된 데이터 파일을 보존하고 빈 데이터로 시작합니다: {}", p.display())
                 });
-                (l.value, problem)
+                (l.value, problem, true)
             }
-            Err(e) => (AppData::default(), Some(format!("데이터를 읽지 못해 빈 데이터로 시작합니다: {e}"))),
+            // 잠금·권한 문제이거나 손상 파일을 옮기지 못함 → 원본이 아직 그 자리에 있다.
+            Err(e) => (
+                AppData::default(),
+                Some(format!("데이터를 읽지 못해 빈 화면으로 시작하고 저장을 막습니다: {} ({e})", path.display())),
+                false,
+            ),
         };
-        (DataStore { path, data: Mutex::new(data) }, problem)
+        (DataStore { path, data: Mutex::new(data), writable }, problem)
     }
 
     fn lock(&self) -> MutexGuard<'_, AppData> {
@@ -113,6 +120,9 @@ impl DataStore {
     /// 잠금을 쥔 채 `f`를 실행하고 `Ok`면 저장한다.
     /// `f`가 `Err`이거나 저장이 실패하면 메모리를 변경 전으로 되돌린다.
     pub fn update<R>(&self, f: impl FnOnce(&mut AppData) -> Result<R, String>) -> Result<R, String> {
+        if !self.writable {
+            return Err("데이터 파일을 읽지 못해 저장할 수 없습니다. 앱을 다시 시작하세요.".into());
+        }
         let mut guard = self.lock();
         let before = guard.clone();
         let result = f(&mut guard).and_then(|r| {
@@ -131,6 +141,24 @@ impl DataStore {
 mod tests {
     use super::*;
     use chrono::TimeZone;
+
+    /// 읽기 자체가 실패하면(잠금·권한 등) 빈 데이터로 원본을 덮어쓰면 안 된다.
+    #[test]
+    fn unreadable_data_file_blocks_saving() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("data.json")).unwrap(); // 읽기가 IO 오류로 실패하는 자리
+        let (store, problem) = DataStore::open(dir.path());
+        assert!(problem.unwrap().contains("저장을 막습니다"));
+        let err = store
+            .update(|d| {
+                d.reminders.push(Reminder { id: "r".into(), text: "t".into() });
+                Ok(())
+            })
+            .unwrap_err();
+        assert_eq!(err, "데이터 파일을 읽지 못해 저장할 수 없습니다. 앱을 다시 시작하세요.");
+        assert!(store.read(|d| d.reminders.is_empty())); // 메모리도 되돌림
+        assert!(dir.path().join("data.json").is_dir()); // 원래 자리 그대로
+    }
 
     #[test]
     fn new_ids_are_unique() {

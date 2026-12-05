@@ -50,17 +50,17 @@ pub fn get_favorites(store: State<DataStore>) -> Vec<Favorite> {
     store.read(|d| d.favorites.clone())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn add_favorite(store: State<DataStore>, name: String, url: String) -> Result<Vec<Favorite>, String> {
     add_to(&store, &name, &url)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn delete_favorite(store: State<DataStore>, id: String) -> Result<Vec<Favorite>, String> {
     delete_from(&store, &id)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn open_favorite(app: AppHandle, store: State<DataStore>, id: String) -> Result<(), String> {
     let url = store.read(|d| url_to_open(&d.favorites, &id))?;
     app.opener()

@@ -62,10 +62,13 @@ fn cleanup_time(app: &AppHandle) -> NaiveTime {
 pub fn start(app: AppHandle) {
     std::thread::Builder::new()
         .name("scheduler".into())
-        .spawn(move || loop {
-            let at = cleanup_time(&app);
-            todos::run_cleanup_if_due(&app, Local::now().naive_local(), at);
-            std::thread::sleep(next_wake(Local::now().naive_local(), at));
+        .spawn(move || {
+            let mut last_run = None; // state.json을 못 써도 같은 날 두 번 정리하지 않게
+            loop {
+                let at = cleanup_time(&app);
+                todos::run_cleanup_if_due(&app, &mut last_run, Local::now().naive_local(), at);
+                std::thread::sleep(next_wake(Local::now().naive_local(), at));
+            }
         })
         .expect("scheduler thread");
 }
