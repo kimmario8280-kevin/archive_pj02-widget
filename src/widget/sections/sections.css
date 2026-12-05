@@ -137,3 +137,8 @@
 .item-link:hover {
   text-decoration: underline;
 }
+
+/* 바로가기 대상이 사라짐 (FR-5.2 안내) */
+.item.missing .item-link {
+  color: #f5c451;
+}

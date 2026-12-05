@@ -1,5 +1,6 @@
 import type { ComponentType, CSSProperties } from "react";
 import { FavoriteSection } from "./sections/FavoriteSection";
+import { ShortcutSection } from "./sections/ShortcutSection";
 import { ReminderSection } from "./sections/ReminderSection";
 import { TodoSection } from "./sections/TodoSection";
 import "./WidgetLayout.css";
@@ -14,6 +15,7 @@ const COLUMNS: [string, string][] = [
 const BODIES: Partial<Record<string, ComponentType>> = {
   할일: TodoSection,
   "오늘 잊지 말아야 할 내용": ReminderSection,
+  "자주 쓰는 프로그램": ShortcutSection,
   "웹사이트 즐겨찾기": FavoriteSection,
 };
 

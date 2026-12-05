@@ -5,6 +5,7 @@ mod placement;
 mod reminders;
 mod scheduler;
 mod settings;
+mod shortcuts;
 mod startup_log;
 mod store;
 mod todo_log;
@@ -22,6 +23,7 @@ pub fn run() {
             tray::bring_to_front(app);
         }))
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let data_dir = app.path().app_data_dir()?;
             let (loaded, notes) = settings::init(&data_dir);
@@ -68,6 +70,10 @@ pub fn run() {
             favorites::add_favorite,
             favorites::delete_favorite,
             favorites::open_favorite,
+            shortcuts::get_shortcuts,
+            shortcuts::add_shortcut,
+            shortcuts::delete_shortcut,
+            shortcuts::launch_shortcut,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
