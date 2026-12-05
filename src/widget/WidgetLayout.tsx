@@ -1,5 +1,5 @@
 import { useRef, useState, type ComponentType, type CSSProperties, type PointerEvent } from "react";
-import { saveLayout, type Layout } from "../api/settings";
+import { bringWidgetToFront, saveLayout, type Layout } from "../api/settings";
 import { CalendarSection } from "./sections/CalendarSection";
 import { FavoriteSection } from "./sections/FavoriteSection";
 import { RuleImageSection } from "./sections/RuleImageSection";
@@ -157,7 +157,10 @@ export function WidgetLayout({ opacity, layout: initial }: { opacity: number; la
           />
         );
       })}
-      <button className="widget-gear" aria-label="설정" title="설정" onClick={() => setSettingsOpen(true)}>
+      <button className="widget-gear" aria-label="설정" title="설정" onClick={() => {
+          setSettingsOpen(true);
+          bringWidgetToFront().catch(() => {}); // 실패해도 패널은 연다
+        }}>
         ⚙
       </button>
       {settingsOpen && <SettingsPanel onClose={() => setSettingsOpen(false)} />}

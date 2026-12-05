@@ -76,6 +76,7 @@ pub fn run() {
             hotkey::get_hotkey_status,
             hotkey::set_hotkey,
             hotkey::set_hotkey_recording,
+            tray::bring_widget_to_front,
             todos::get_todos,
             todos::add_todo,
             todos::toggle_todo,
