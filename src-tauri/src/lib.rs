@@ -71,6 +71,7 @@ pub fn run() {
             settings::get_settings,
             settings::save_layout,
             settings::set_calendar_refresh_times,
+            settings::set_opacity,
             window_place::list_monitors,
             window_place::apply_window,
             hotkey::get_hotkey_status,

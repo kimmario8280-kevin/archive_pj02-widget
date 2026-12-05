@@ -138,3 +138,16 @@
   margin-bottom: 0;
   text-align: center;
 }
+
+/* 투명도 슬라이더 */
+.settings-range {
+  flex: 1;
+  min-width: 0;
+  accent-color: #7aa7ff;
+}
+
+.settings-percent {
+  min-width: 3em;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}

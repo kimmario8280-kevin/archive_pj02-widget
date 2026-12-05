@@ -47,7 +47,7 @@ const calls = (cmd: string) => vi.mocked(invoke).mock.calls.filter(([c]) => c ==
 
 /** 패널을 열고 세 명령의 응답이 화면에 반영될 때까지 기다린다. */
 async function open(onClose = vi.fn()) {
-  const r = render(<SettingsPanel onClose={onClose} />);
+  const r = render(<SettingsPanel onClose={onClose} opacity={DEFAULT_OPACITY} onOpacityChange={vi.fn()} />);
   await screen.findByRole("combobox", { name: "모니터" });
   await screen.findByText(/^지금:|^꺼짐$/);
   return { ...r, onClose };
@@ -183,13 +183,13 @@ test("shows_conflict_error_and_resumes", async () => {
 
 test("shows_unregistered_status", async () => {
   setup({ get_hotkey_status: { hotkey: "Ctrl+Alt+W", registered: false, error: "충돌" } });
-  render(<SettingsPanel onClose={vi.fn()} />);
+  render(<SettingsPanel onClose={vi.fn()} opacity={DEFAULT_OPACITY} onOpacityChange={vi.fn()} />);
   expect(await screen.findByText("● 등록 안 됨: 충돌")).toBeInTheDocument();
 });
 
 test("shows_off_status_when_hotkey_null", async () => {
   setup({ get_hotkey_status: { hotkey: null, registered: false, error: null } });
-  render(<SettingsPanel onClose={vi.fn()} />);
+  render(<SettingsPanel onClose={vi.fn()} opacity={DEFAULT_OPACITY} onOpacityChange={vi.fn()} />);
   expect(await screen.findByText("꺼짐")).toBeInTheDocument();
 });
 

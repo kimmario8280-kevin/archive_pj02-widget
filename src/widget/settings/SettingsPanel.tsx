@@ -11,6 +11,7 @@ import {
   type MonitorView,
 } from "../../api/settings";
 import { CalendarSettings } from "./CalendarSettings";
+import { OpacitySettings } from "./OpacitySettings";
 import { comboFromEvent, formatCombo } from "./hotkey";
 import "../sections/sections.css";
 import "./SettingsPanel.css";
@@ -40,7 +41,15 @@ interface Form {
   height: string;
 }
 
-export function SettingsPanel({ onClose }: { onClose: () => void }) {
+export function SettingsPanel({
+  onClose,
+  opacity,
+  onOpacityChange,
+}: {
+  onClose: () => void;
+  opacity: number;
+  onOpacityChange: (v: number) => void;
+}) {
   const [monitors, setMonitors] = useState<MonitorView[] | null>(null);
   const [savedMonitor, setSavedMonitor] = useState<string | null>(null);
   const [form, setForm] = useState<Form | null>(null);
@@ -276,6 +285,8 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
             {result && <p className={result.error ? "section-error" : "settings-ok"}>{result.text}</p>}
           </section>
         )}
+
+        <OpacitySettings value={opacity} onChange={onOpacityChange} />
 
         {status && (
           <section className="settings-group">

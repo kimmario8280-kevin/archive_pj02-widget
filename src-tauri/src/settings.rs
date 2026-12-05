@@ -339,6 +339,22 @@ pub fn set_calendar_refresh_times(
     set_refresh_times_to(&state, &dir, times)
 }
 
+/// ⚙ 투명도(배경 진하기) 저장. 0~1만 → `opacity` 키만 저장.
+pub fn set_opacity_to(state: &SettingsState, app_data_dir: &Path, opacity: f64) -> Result<(), String> {
+    if !(opacity.is_finite() && (0.0..=1.0).contains(&opacity)) {
+        return Err("투명도는 0~1 사이여야 해요".into());
+    }
+    save_key_to(state, app_data_dir, "opacity", &opacity, "투명도", |s, v| s.opacity = v)
+}
+
+/// 슬라이더를 끄는 동안 여러 번 불린다 — 동기 명령(메인 스레드에서 차례대로)이라 마지막 값이 남는다.
+#[tauri::command]
+pub fn set_opacity(app: tauri::AppHandle, state: tauri::State<SettingsState>, opacity: f64) -> Result<(), String> {
+    use tauri::Manager;
+    let dir = app.path().app_data_dir().map_err(|e| format!("설정을 저장하지 못했습니다: {e}"))?;
+    set_opacity_to(&state, &dir, opacity)
+}
+
 #[tauri::command(async)]
 pub fn save_layout(
     app: tauri::AppHandle,
@@ -712,5 +728,29 @@ mod tests {
         assert_eq!(s.calendar_refresh_times, vec!["08:00", "13:00"]);
         let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
         assert_eq!(v["calendarRefreshTimes"], serde_json::json!(["08:00", "13:00"]));
+    }
+
+    #[test]
+    fn set_opacity_saves_only_that_key() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(settings_path(dir.path()), r#"{"version":2,"opacity":0.85,"logDir":"D:\\로그"}"#).unwrap();
+        let state = SettingsState(Mutex::new(Settings::default()));
+        set_opacity_to(&state, dir.path(), 0.6).unwrap();
+        assert_eq!(state.0.lock().unwrap().opacity, 0.6);
+        let v: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(settings_path(dir.path())).unwrap()).unwrap();
+        assert_eq!(v["opacity"], serde_json::json!(0.6));
+        assert_eq!(v["logDir"], r"D:\로그");
+    }
+
+    #[test]
+    fn set_opacity_rejects_out_of_range() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = SettingsState(Mutex::new(Settings::default()));
+        for bad in [f64::NAN, f64::INFINITY, -0.1, 1.01] {
+            assert!(set_opacity_to(&state, dir.path(), bad).is_err(), "{bad}");
+        }
+        assert_eq!(state.0.lock().unwrap().opacity, 0.85);
+        assert!(!settings_path(dir.path()).exists(), "거절하면 저장하지 않는다");
     }
 }
