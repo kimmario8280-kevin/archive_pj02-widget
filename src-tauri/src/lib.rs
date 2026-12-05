@@ -1,6 +1,7 @@
 mod autostart;
 mod data;
 mod favorites;
+mod hotkey_rules;
 mod placement;
 mod reminders;
 mod rule_images;

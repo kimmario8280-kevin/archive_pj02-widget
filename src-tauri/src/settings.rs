@@ -26,7 +26,11 @@ pub struct Settings {
     pub rule_image_max_px: u32,
     /// 규칙 이미지 최대 장수 (메모리 NFR-1 — 2장에 약 191MB). 넘으면 등록 거절.
     pub rule_image_max_count: u32,
+    /// 맨 앞 ↔ 바닥 전환 전역 단축키(`Ctrl+Alt+Shift+<키>` 형식). JSON `null` = 끔.
+    pub hotkey: Option<String>,
 }
+
+pub const DEFAULT_HOTKEY: &str = "Ctrl+Alt+W";
 
 impl Default for Settings {
     fn default() -> Self {
@@ -42,6 +46,7 @@ impl Default for Settings {
             layout: Layout::default(),
             rule_image_max_px: 4000,
             rule_image_max_count: 3,
+            hotkey: Some(DEFAULT_HOTKEY.into()),
         }
     }
 }
@@ -54,14 +59,30 @@ const MIN_WINDOW: (f64, f64) = (400.0, 300.0);
 pub struct WindowSettings {
     /// 모니터 이름(예: `\\.\DISPLAY2`). None이거나 못 찾으면 주 모니터.
     pub monitor: Option<String>,
+    /// 작업 영역 안의 자리(가운데·4모서리).
+    pub anchor: Anchor,
     pub width: f64,
     pub height: f64,
 }
 
 impl Default for WindowSettings {
     fn default() -> Self {
-        Self { monitor: None, width: 1536.0, height: 1000.0 }
+        Self { monitor: None, anchor: Anchor::Center, width: 1536.0, height: 1000.0 }
     }
+}
+
+/// 위젯 자리. 모르는 문자열은 `Unknown`으로 읽어(파일 전체를 손상으로 보지 않게) sanitize가 `Center`로 고친다.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum Anchor {
+    #[default]
+    Center,
+    TopLeft,
+    TopRight,
+    BottomLeft,
+    BottomRight,
+    #[serde(other)]
+    Unknown,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -161,6 +182,19 @@ impl Settings {
             notes.push(format!("ruleImageMaxCount가 0이라 {}로 바꿉니다", d.rule_image_max_count));
             self.rule_image_max_count = d.rule_image_max_count;
         }
+        if self.window.anchor == Anchor::Unknown {
+            notes.push("window.anchor가 알 수 없는 값이라 center로 바꿉니다".into());
+            self.window.anchor = Anchor::Center;
+        }
+        if let Some(h) = &self.hotkey {
+            match crate::hotkey_rules::normalize(h) {
+                Ok(n) => self.hotkey = Some(n),
+                Err(e) => {
+                    notes.push(format!("hotkey {h:?}를 쓸 수 없어({e}) {DEFAULT_HOTKEY}로 바꿉니다"));
+                    self.hotkey = d.hotkey;
+                }
+            }
+        }
         (self, notes)
     }
 }
@@ -217,9 +251,24 @@ pub fn save_layout_to(state: &SettingsState, app_data_dir: &Path, layout: Layout
     if !layout.is_valid() {
         return Err("칸 비율 값이 올바르지 않습니다".into());
     }
+    save_key_to(state, app_data_dir, "layout", &layout, "칸 크기", |s, v| s.layout = v)
+}
+
+/// 설정의 최상위 키 하나만 바꿔 저장한다. 파일을 다시 읽어 `key` 칸만 바꾸므로,
+/// 앱이 켜진 동안 손으로 고친 다른 값을 덮어쓰지 않는다.
+/// 파일을 읽지 못하거나(잠금·권한) 깨져 있으면 덮어쓰지 않고 거절한다. 파일이 없으면 메모리 설정 전체를 쓴다.
+/// 메모리 값은 저장에 성공했을 때만 `set`으로 바꾼다. `what`은 오류 문구용("칸 크기", "위치", "단축키").
+pub fn save_key_to<T: Serialize + Clone>(
+    state: &SettingsState,
+    app_data_dir: &Path,
+    key: &str,
+    value: &T,
+    what: &str,
+    set: impl FnOnce(&mut Settings, T),
+) -> Result<(), String> {
     let path = settings_path(app_data_dir);
     let mut s = state.0.lock().expect("settings lock poisoned");
-    let refuse = |e: String| format!("설정 파일을 읽지 못해 칸 크기를 저장하지 않았습니다: {e}");
+    let refuse = |e: String| format!("설정 파일을 읽지 못해 {what}를 저장하지 않았습니다: {e}");
     let mut doc = match std::fs::read_to_string(&path) {
         Ok(text) => match serde_json::from_str::<serde_json::Value>(&text) {
             Ok(v) if v.is_object() => v,
@@ -231,9 +280,9 @@ pub fn save_layout_to(state: &SettingsState, app_data_dir: &Path, layout: Layout
         }
         Err(e) => return Err(refuse(e.to_string())),
     };
-    doc["layout"] = serde_json::to_value(&layout).map_err(|e| format!("설정을 저장하지 못했습니다: {e}"))?;
+    doc[key] = serde_json::to_value(value).map_err(|e| format!("설정을 저장하지 못했습니다: {e}"))?;
     store::save_atomic(&path, &doc).map_err(|e| format!("설정을 저장하지 못했습니다: {e}"))?;
-    s.layout = layout;
+    set(&mut s, value.clone());
     Ok(())
 }
 
@@ -261,7 +310,7 @@ mod tests {
         assert_eq!(s.log_dir, None);
         assert_eq!(s.opacity, 0.85);
         assert!(s.locked && !s.click_through);
-        assert_eq!(s.window, WindowSettings { monitor: None, width: 1536.0, height: 1000.0 });
+        assert_eq!(s.window, WindowSettings { monitor: None, anchor: Anchor::Center, width: 1536.0, height: 1000.0 });
         assert_eq!(s.layout.columns, vec![1.0, 1.2, 1.2]);
         assert_eq!(s.layout.rows, vec![vec![1.0, 1.0]; 3]);
         assert_eq!(s.rule_image_max_px, 4000);
@@ -280,7 +329,7 @@ mod tests {
     #[test]
     fn sanitize_fixes_bad_window_layout_and_max_px() {
         let s = Settings {
-            window: WindowSettings { monitor: Some(r"\\.\DISPLAY2".into()), width: 0.0, height: 1000.0 },
+            window: WindowSettings { monitor: Some(r"\\.\DISPLAY2".into()), anchor: Anchor::Center, width: 0.0, height: 1000.0 },
             layout: Layout { columns: vec![1.0, -1.0, 1.0], rows: vec![vec![1.0, 1.0]] },
             rule_image_max_px: 0,
             ..Settings::default()
@@ -297,7 +346,7 @@ mod tests {
     #[test]
     fn sanitize_rejects_small_or_non_finite_window() {
         for (w, h) in [(399.0, 600.0), (800.0, 299.0), (f64::NAN, 600.0), (f64::INFINITY, 600.0)] {
-            let s = Settings { window: WindowSettings { monitor: None, width: w, height: h }, ..Settings::default() };
+            let s = Settings { window: WindowSettings { monitor: None, anchor: Anchor::Center, width: w, height: h }, ..Settings::default() };
             let (fixed, notes) = s.sanitize();
             assert_eq!(fixed.window, WindowSettings::default(), "{w}x{h}");
             assert_eq!(notes.len(), 1);
@@ -472,6 +521,71 @@ mod tests {
         );
         let custom = Settings { log_dir: Some(r"D:\로그".into()), ..Settings::default() };
         assert_eq!(log_dir(&custom, home), std::path::PathBuf::from(r"D:\로그"));
+    }
+
+    #[test]
+    fn defaults_include_center_anchor_and_hotkey() {
+        let s = Settings::default();
+        assert_eq!(s.window.anchor, Anchor::Center);
+        assert_eq!(s.hotkey.as_deref(), Some("Ctrl+Alt+W"));
+    }
+
+    #[test]
+    fn old_file_without_anchor_or_hotkey_gets_defaults_and_null_means_off() {
+        let s: Settings = serde_json::from_str(r#"{"window":{"monitor":null,"width":1536,"height":1000}}"#).unwrap();
+        assert_eq!(s.window.anchor, Anchor::Center);
+        assert_eq!(s.hotkey.as_deref(), Some("Ctrl+Alt+W"));
+        let off: Settings = serde_json::from_str(r#"{"hotkey":null}"#).unwrap();
+        assert_eq!(off.hotkey, None);
+    }
+
+    #[test]
+    fn unknown_anchor_and_bad_hotkey_fall_back() {
+        let s: Settings = serde_json::from_str(r#"{"window":{"anchor":"middle"},"hotkey":"Shift+A"}"#).unwrap();
+        let (fixed, notes) = s.sanitize();
+        assert_eq!(fixed.window.anchor, Anchor::Center);
+        assert_eq!(fixed.hotkey.as_deref(), Some("Ctrl+Alt+W"));
+        assert_eq!(notes.len(), 2, "{notes:?}");
+    }
+
+    #[test]
+    fn sanitize_normalizes_valid_hotkey() {
+        let s = Settings { hotkey: Some("alt+ctrl+k".into()), ..Settings::default() };
+        assert_eq!(s.sanitize().0.hotkey.as_deref(), Some("Ctrl+Alt+K"));
+    }
+
+    #[test]
+    fn anchor_json_is_camel_case() {
+        assert_eq!(serde_json::to_value(Anchor::TopRight).unwrap(), "topRight");
+        assert_eq!(serde_json::from_str::<Anchor>(r#""bottomLeft""#).unwrap(), Anchor::BottomLeft);
+    }
+
+    #[test]
+    fn save_key_to_keeps_other_fields_edited_on_disk() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = SettingsState(Mutex::new(Settings::default()));
+        let on_disk = r#"{"version":1,"logDir":"D:\\로그","window":{"monitor":null,"width":1536,"height":1000},"futureKey":7}"#;
+        std::fs::write(settings_path(dir.path()), on_disk).unwrap();
+        let w = WindowSettings { monitor: Some(r"\\.\DISPLAY2".into()), anchor: Anchor::TopLeft, width: 800.0, height: 600.0 };
+        save_key_to(&state, dir.path(), "window", &w, "위치", |s, v| s.window = v).unwrap();
+        let v: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(settings_path(dir.path())).unwrap()).unwrap();
+        assert_eq!(v["logDir"], r"D:\로그");
+        assert_eq!(v["futureKey"], 7);
+        assert_eq!(serde_json::from_value::<WindowSettings>(v["window"].clone()).unwrap(), w);
+        assert_eq!(state.0.lock().unwrap().window, w);
+    }
+
+    #[test]
+    fn save_key_to_refuses_corrupt_file_and_keeps_memory() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(settings_path(dir.path()), "{bad").unwrap();
+        let state = SettingsState(Mutex::new(Settings::default()));
+        let err = save_key_to(&state, dir.path(), "hotkey", &Some("Ctrl+Alt+K".to_string()), "단축키", |s, v| s.hotkey = v)
+            .unwrap_err();
+        assert!(err.contains("단축키"), "{err}");
+        assert_eq!(std::fs::read_to_string(settings_path(dir.path())).unwrap(), "{bad");
+        assert_eq!(state.0.lock().unwrap().hotkey.as_deref(), Some("Ctrl+Alt+W"));
     }
 
     #[test]

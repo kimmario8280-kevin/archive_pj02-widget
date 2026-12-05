@@ -13,10 +13,16 @@ export interface Settings {
   layout: Layout;
   ruleImageMaxPx: number;
   ruleImageMaxCount: number;
+  /** 맨 앞 ↔ 바닥 전역 단축키 (예: "Ctrl+Alt+W"). null = 끔. */
+  hotkey: string | null;
 }
+
+/** 작업 영역 안의 자리. Rust `settings::Anchor`와 같은 값. */
+export type Anchor = "center" | "topLeft" | "topRight" | "bottomLeft" | "bottomRight";
 
 export interface WindowSettings {
   monitor: string | null;
+  anchor: Anchor;
   width: number;
   height: number;
 }
