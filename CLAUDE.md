@@ -7,8 +7,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - **1단계(기반) 구현 완료** (브랜치 `phase1-foundation`): 빈 3열 위젯, 바탕화면 고정 창, 트레이, 중복 실행 방지, 설정 저장. 섹션 기능(할일 등)은 2단계부터. 실측 결과: [docs/notes/phase1-checks.md](docs/notes/phase1-checks.md)
 - **2단계(로컬 CRUD) 완료 · PR #3 병합** (2026-12-05): 할일(주간 로그·아침 정리), 오늘 잊지 말 것, 즐겨찾기, 프로그램 바로가기. 실측·점검·Ruling·미룬 항목: [docs/notes/phase2-checks.md](docs/notes/phase2-checks.md)
 - **3단계(개인 Rule 이미지 + 큰 창 + 칸 크기 조절) 완료 · PR #4 병합** (2026-12-05 13:38, 병합 커밋 `8230c70`): 규칙 이미지 여러 장 등록·교체·삭제·크게 보기, 지정 모니터 가운데 1536×1000(기본 주 모니터), 칸 경계 끌기·저장. 실측·Ruling·미룬 항목: [docs/notes/phase3-checks.md](docs/notes/phase3-checks.md)
-- **설정 패널(⚙·위치·크기·맨 앞 단축키) Task 1~6 완료** (브랜치 `settings-panel`, push 안 함, 2026-12-05): 남은 것은 전체 브랜치 최종 리뷰 → push·PR(사용자 확인 후). 실측·Ruling·미룬 항목: [docs/notes/settings-panel-checks.md](docs/notes/settings-panel-checks.md), 인계: [docs/notes/settings-panel-handoff.md](docs/notes/settings-panel-handoff.md). 색상 변경은 범위 제외.
-- ⚠ **E: 드라이브가 24.6GB뿐**: `src-tauri/target/debug`가 빌드마다 커져 "디스크 공간이 부족합니다 (os error 112)"로 빌드가 실패할 수 있다. 빌드 전 여유 확인, 정리는 사용자 확인 후(handoff 5장).
+- **설정 패널(⚙·위치·크기·맨 앞 단축키) 완료 · PR #6 병합** (2026-12-05, 병합 커밋 `fef6dc1`): 모니터·자리 5곳·크기 [적용], 전역 단축키(기본 `Ctrl+Alt+W`) 맨 앞↔바닥·바꾸기·끄기. 사용자 설치본도 `fef6dc1` 빌드로 교체·확인. 실측·Ruling·최종 리뷰·미룬 항목: [docs/notes/settings-panel-checks.md](docs/notes/settings-panel-checks.md) (6~7장). 색상 변경은 범위 제외.
+- ⚠ **E: 드라이브가 24.6GB뿐**: `src-tauri/target/debug`가 빌드마다 커져 "디스크 공간이 부족합니다 (os error 112)"로 빌드가 실패할 수 있다. 빌드 전 여유 확인, 정리는 사용자 확인 후([settings-panel-handoff.md](docs/notes/settings-panel-handoff.md) 5장).
 - ⚠ **Claude 앱 안에서 설치·실행하면 `%APPDATA%`·`%LOCALAPPDATA%`가 `Packages\Claude_pzs8sxrjxfjjc\LocalCache\`로 가상화된다.** 사용자 실제 설치는 사용자가 탐색기에서 설치 파일을 직접 실행하고, 실제 데이터 확인은 UNC(`//localhost/c$/Users/ktgma/AppData/...`)로. 자세히: settings-window-handoff.md 3장
 - 기능 ID(FR-x.x, NFR-x)는 Requirement.md 기준이다. 구현·커밋·논의 시 이 ID로 참조한다.
 - **설계 문서:** [docs/superpowers/specs/2026-12-02-desktop-widget-design.md](docs/superpowers/specs/2026-12-02-desktop-widget-design.md) — 구조·데이터 저장·스케줄러·개발 단계의 기준. [결정]/[제안] 표기를 구분해서 읽는다.
