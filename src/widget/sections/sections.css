@@ -84,3 +84,9 @@
 .item-delete:hover {
   color: #ff8a80;
 }
+
+/* 잊지 말 것: 그 자리 수정 입력창 */
+.item-edit {
+  flex: 1;
+  margin-bottom: 0;
+}

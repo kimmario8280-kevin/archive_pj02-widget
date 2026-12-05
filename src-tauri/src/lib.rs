@@ -1,6 +1,7 @@
 mod autostart;
 mod data;
 mod placement;
+mod reminders;
 mod scheduler;
 mod settings;
 mod startup_log;
@@ -58,6 +59,10 @@ pub fn run() {
             todos::add_todo,
             todos::toggle_todo,
             todos::delete_todo,
+            reminders::get_reminders,
+            reminders::add_reminder,
+            reminders::update_reminder,
+            reminders::delete_reminder,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
