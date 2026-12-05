@@ -1,5 +1,6 @@
 //! 스케줄러 (설계 7장): 다음 작업 시각까지(최대 5분) 잠들었다가 놓친 작업이 있는지 확인한다.
-//! 2단계 작업은 할일 아침 정리 하나뿐이다. 절전 복귀·시계 변경도 5분 안에 따라잡는다.
+//! 작업: 할일 아침 정리(2단계), 캘린더 갱신(4단계: 시작 시 1회 + 설정 시각 2회, 자정에 화면만 갱신).
+//! 스레드는 이것 하나. 절전 복귀·시계 변경도 5분 안에 따라잡는다.
 
 use crate::settings::{SettingsState, parse_hhmm};
 use crate::store;
@@ -92,10 +93,13 @@ pub fn next_wake_any(now: NaiveDateTime, times: &[NaiveTime]) -> Duration {
     (next - now).to_std().unwrap_or(MIN_SLEEP).clamp(MIN_SLEEP, MAX_SLEEP)
 }
 
-fn cleanup_time(app: &AppHandle) -> NaiveTime {
+/// (할일 정리 시각, 캘린더 갱신 시각들) — 매 바퀴 설정에서 다시 읽는다(⚙에서 바꾸면 다음 바퀴부터).
+fn task_times(app: &AppHandle) -> (NaiveTime, Vec<NaiveTime>) {
     let settings = app.state::<SettingsState>();
     let s = settings.0.lock().unwrap_or_else(|e| e.into_inner());
-    parse_hhmm(&s.todo_cleanup_time).unwrap_or(NaiveTime::from_hms_opt(6, 0, 0).expect("06:00"))
+    let cleanup = parse_hhmm(&s.todo_cleanup_time).unwrap_or(NaiveTime::from_hms_opt(6, 0, 0).expect("06:00"));
+    let calendar = s.calendar_refresh_times.iter().filter_map(|t| parse_hhmm(t)).collect();
+    (cleanup, calendar)
 }
 
 /// 스케줄러 스레드를 시작한다. 깨어날 때마다 놓친 작업을 처리하고 다시 잔다.
@@ -104,10 +108,17 @@ pub fn start(app: AppHandle) {
         .name("scheduler".into())
         .spawn(move || {
             let mut last_run = None; // state.json을 못 써도 같은 날 두 번 정리하지 않게
+            let mut first = true; // 첫 바퀴 = 앱 시작: 캘린더를 한 번 받는다
+            let mut day = Local::now().date_naive();
             loop {
-                let at = cleanup_time(&app);
+                let (at, calendar_times) = task_times(&app);
+                let now = Local::now().naive_local();
+                crate::calendar::on_scheduler_tick(&app, first, &mut day, now, &calendar_times);
+                first = false;
                 todos::run_cleanup_if_due(&app, &mut last_run, Local::now().naive_local(), at);
-                std::thread::sleep(next_wake_any(Local::now().naive_local(), &[at]));
+                let mut wake_times = calendar_times;
+                wake_times.push(at);
+                std::thread::sleep(next_wake_any(Local::now().naive_local(), &wake_times));
             }
         })
         .expect("scheduler thread");
