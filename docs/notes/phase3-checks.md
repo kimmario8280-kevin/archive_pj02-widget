@@ -82,6 +82,9 @@ Fable 모델은 사용 크레딧 부족(429)으로 실행되지 않아 Opus로 �
 | M4 이름만 `.png`인 BMP·TIFF·HEIC 등 등록됨 (WebView2가 못 그려 "파일 없음"으로 잘못 안내) | `imagesize`를 `default-features = false`, `png·jpeg·webp·gif`만 켬 (같은 0.15, 새 다운로드 없음) | `check_rejects_other_formats_renamed_to_supported_extension` (BMP 부분이 RED였음. TIFF 머리는 원래도 거절됨) |
 | M6 손으로 고친 data.json의 `fileName`이 `..\`·절대 경로면 images 밖 파일을 지울 수 있음 | 이름 하나(`Normal` 1개)일 때만 경로로 씀. 아니면 "없음" 표시, 파일 삭제 안 함 | `unsafe_file_name_is_missing_and_never_deleted` |
 
+수정본 설치 확인 (커밋 `00ded29` release 빌드, 13:33 설치, 실데이터 그대로): DISPLAY2 (-1728,16) 1536×1000, 저장된 칸 비율·이미지 2장 유지. 실제 앱에서 `save_layout` 호출 → settings.json 내용이 호출 전과 **동일**(다른 키 보존). 재시작 약 30초 뒤 메모리 Private 합계 **168.5MB** (WorkingSet 408.9MB).
+참고: `autostart` 키는 수정 전 빌드에서 경계를 끌 때 사라졌다(예전 기능, 앱이 읽지 않는 값이라 영향 없음).
+
 미룬 Minor (사용자가 고르지 않음):
 - M5 표시 실패(디코딩 실패)와 파일 없음이 같은 문구 `⚠ 이미지 파일이 없습니다` — M4로 대부분 사라짐
 - M7 추가가 오래 걸리는 동안 삭제하면 늦게 온 응답이 목록을 옛 값으로 덮을 수 있음 (데이터는 Rust에 정상, 새로고침하면 맞음)
