@@ -3,6 +3,7 @@ mod data;
 mod favorites;
 mod placement;
 mod reminders;
+mod rule_images;
 mod scheduler;
 mod settings;
 mod shortcuts;
@@ -75,6 +76,10 @@ pub fn run() {
             shortcuts::add_shortcut,
             shortcuts::delete_shortcut,
             shortcuts::launch_shortcut,
+            rule_images::get_rule_images,
+            rule_images::add_rule_image,
+            rule_images::replace_rule_image,
+            rule_images::delete_rule_image,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
