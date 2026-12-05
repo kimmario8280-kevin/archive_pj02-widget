@@ -50,6 +50,10 @@ export function getSettings(): Promise<Settings> {
 
 export const saveLayout = (layout: Layout) => invoke<null>("save_layout", { layout });
 
+/** ⚙ 캘린더 갱신 시각 2개(HH:MM, 서로 다름) 저장. */
+export const setCalendarRefreshTimes = (times: string[]) =>
+  invoke<null>("set_calendar_refresh_times", { times }).then(() => undefined);
+
 /** 설정 패널 모니터 목록 한 줄. Rust `window_place::MonitorView` (작업 영역 크기, 논리 px). */
 export interface MonitorView {
   name: string | null;

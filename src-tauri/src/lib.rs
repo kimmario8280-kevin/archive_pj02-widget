@@ -66,6 +66,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             settings::get_settings,
             settings::save_layout,
+            settings::set_calendar_refresh_times,
             window_place::list_monitors,
             window_place::apply_window,
             hotkey::get_hotkey_status,
