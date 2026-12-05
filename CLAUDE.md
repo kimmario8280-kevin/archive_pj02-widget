@@ -9,6 +9,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - **3단계(개인 Rule 이미지 + 큰 창 + 칸 크기 조절) 완료 · PR #4 병합** (2026-12-05 13:38, 병합 커밋 `8230c70`): 규칙 이미지 여러 장 등록·교체·삭제·크게 보기, 지정 모니터 가운데 1536×1000(기본 주 모니터), 칸 경계 끌기·저장. 실측·Ruling·미룬 항목: [docs/notes/phase3-checks.md](docs/notes/phase3-checks.md)
 - **설정 패널(⚙·위치·크기·맨 앞 단축키) 완료 · PR #6 병합** (2026-12-05, 병합 커밋 `fef6dc1`): 모니터·자리 5곳·크기 [적용], 전역 단축키(기본 `Ctrl+Alt+W`) 맨 앞↔바닥·바꾸기·끄기. 사용자 설치본도 `fef6dc1` 빌드로 교체·확인. 실측·Ruling·최종 리뷰·미룬 항목: [docs/notes/settings-panel-checks.md](docs/notes/settings-panel-checks.md) (6~7장). 색상 변경은 범위 제외.
 - **4단계(오늘일정 · 구글 캘린더 ICS) 완료 · PR #8 병합** (2026-12-05, 병합 커밋 `98d205a`, 설치본 `808fd2b` 빌드로 교체·확인): 오늘/이번 주 탭, ⚙ 캘린더 묶음(ICS 주소는 자격 증명 관리자에만), 시작 시 1회 + 08:00·12:00 갱신, 자정에 탭 전환. ⚙를 누르면 위젯이 맨 앞으로(`tray::bring_widget_to_front`). 실측·Ruling·미룬 항목(자격 증명 가상화 확인): [docs/notes/phase4-checks.md](docs/notes/phase4-checks.md)
+- **투명도 설정(5단계 창 다듬기)** (2026-12-05, 브랜치 `opacity-setting`): ⚙ "투명도" 묶음의 배경 진하기 슬라이더(10~100%, 5% 단위, 기본 0.85), 끄는 동안 바로 미리 보기·값마다 저장(`set_opacity`, 동기 명령이라 순서 유지). 글자·이미지는 그대로. 클릭 통과·위치 잠금은 **넣지 않기로 결정**(설정 모델의 `locked`·`clickThrough` 칸은 쓰지 않음).
 - ⚠ **E: 드라이브가 24.6GB뿐**: `src-tauri/target/debug`가 빌드마다 커져 "디스크 공간이 부족합니다 (os error 112)"로 빌드가 실패할 수 있다. 빌드 전 여유 확인, 정리는 사용자 확인 후([settings-panel-handoff.md](docs/notes/settings-panel-handoff.md) 5장).
 - ⚠ **Claude 앱 안에서 설치·실행하면 `%APPDATA%`·`%LOCALAPPDATA%`가 `Packages\Claude_pzs8sxrjxfjjc\LocalCache\`로 가상화된다.** 사용자 실제 설치는 사용자가 탐색기에서 설치 파일을 직접 실행하고, 실제 데이터 확인은 UNC(`//localhost/c$/Users/ktgma/AppData/...`)로. 자세히: settings-window-handoff.md 3장
 - 기능 ID(FR-x.x, NFR-x)는 Requirement.md 기준이다. 구현·커밋·논의 시 이 ID로 참조한다.
@@ -68,5 +69,4 @@ Windows 바탕화면에 붙어 있는 **위젯형 로컬 데스크톱 앱** (Win
 
 ## 미정 항목 (Requirement.md 8장)
 
-아래는 아직 결정되지 않았다. 구현 중 필요해지면 임의로 정하지 말고 사용자에게 확인한다:
-(설계 문서에 [제안] 기본값이 있음) 캘린더 갱신 시각 2회, 위젯 기본 위치/크기/투명도, click-through 여부, 연동할 캘린더 계정.
+8장 항목은 2026-12-05에 모두 결정됐다(캘린더 08:00·12:00, 주 모니터 가운데 1536×1000, 투명도 0.85, 클릭 통과 없음, 캘린더 1개). 새로 정할 것이 생기면 임의로 정하지 말고 사용자에게 확인한다.
