@@ -6,6 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 - **1단계(기반) 구현 완료** (브랜치 `phase1-foundation`): 빈 3열 위젯, 바탕화면 고정 창, 트레이, 중복 실행 방지, 설정 저장. 섹션 기능(할일 등)은 2단계부터. 실측 결과: [docs/notes/phase1-checks.md](docs/notes/phase1-checks.md)
 - **2단계를 시작하는 세션은 먼저 [docs/notes/phase2-handoff.md](docs/notes/phase2-handoff.md)를 읽는다** — 사용자 결정, 넘어온 리뷰 항목, 환경 함정, 일하는 방식이 정리돼 있다.
+- **2단계(로컬 CRUD) 구현 완료** (브랜치 `phase2-local-crud`, 2026-12-05): 할일(주간 로그·아침 정리), 오늘 잊지 말 것, 즐겨찾기, 프로그램 바로가기. 실측·점검·Ruling: [docs/notes/phase2-checks.md](docs/notes/phase2-checks.md). 전체 브랜치 리뷰와 병합은 남아 있다.
 - 기능 ID(FR-x.x, NFR-x)는 Requirement.md 기준이다. 구현·커밋·논의 시 이 ID로 참조한다.
 - **설계 문서:** [docs/superpowers/specs/2026-12-02-desktop-widget-design.md](docs/superpowers/specs/2026-12-02-desktop-widget-design.md) — 구조·데이터 저장·스케줄러·개발 단계의 기준. [결정]/[제안] 표기를 구분해서 읽는다.
 - superpowers 플러그인이 프로젝트 범위로 설치되어 있다 (`.claude/settings.json`). 설계 → 계획(writing-plans) → 구현 흐름을 따른다.
@@ -19,12 +20,14 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - Rust 테스트: `cargo test --manifest-path src-tauri/Cargo.toml --lib` / 모듈 하나: 끝에 `store::` 처럼 모듈 이름을 붙인다
 - 메모리 실측: `powershell -ExecutionPolicy Bypass -File scripts/measure-memory.ps1` (앱 실행 중일 때)
 
-## 코드 구조 (1단계 기준)
+## 코드 구조 (2단계 기준)
 
-- `src-tauri/src/lib.rs` — 빌더: 플러그인(single-instance, opener), setup(설정 로드 → 자동 실행 정리 → 트레이 → 창 배치), 창 포커스 잃으면 다시 바닥으로.
+- `src-tauri/src/lib.rs` — 빌더: 플러그인(single-instance, opener, dialog), setup(설정 로드 → 자동 실행 정리 → 데이터 열기 → 트레이 → 창 배치 → 스케줄러), 창 포커스 잃으면 다시 바닥으로, 명령 등록(`generate_handler!`).
 - `store.rs` 원자적 JSON 저장(임시 파일 → rename, 깨진 파일은 `.corrupt-<초>`로 보존) / `settings.rs` 설정 모델(camelCase, 빠진 필드는 기본값) / `placement.rs` 기본 위치 계산(순수 함수) / `tray.rs` 트레이·맨 앞↔바닥 전환 / `autostart.rs` 예전 자동 실행 등록 정리 / `startup_log.rs` 시작 기록(`%APPDATA%\com.local.desktopwidget\startup.log`).
-- 데이터 폴더: `%APPDATA%\com.local.desktopwidget\` (settings.json, startup.log). WebView2 데이터는 `%LOCALAPPDATA%\com.local.desktopwidget\`.
-- 프론트: `src/api/*.ts`가 `invoke` 래퍼(Rust 구조체와 같은 camelCase 타입), `src/widget/`가 화면.
+- `data.rs` 4개 섹션 모델 + `DataStore`(Mutex, `update` = 잠금 → 변경 → 원자적 저장, 실패 시 되돌림) / `todos.rs` 할일 명령·문구 정리(`clean_text`)·아침 정리(`cleanup_if_due`) / `todo_log.rs` 주간 로그 파일 쓰기 / `scheduler.rs` 아침 정리 스레드(다음 시각까지, 최대 5분 대기)·`state.json` / `reminders.rs` 잊지 말 것(로그·정리 없음) / `favorites.rs` http(s)만, 열 때 재검사 / `shortcuts.rs` 바로가기, 실행 직전 존재 확인.
+- 실행 명령은 **ID만** 받는다(`open_favorite(id)`, `launch_shortcut(id)`): 경로·URL은 Rust가 저장소에서 꺼낸다. capability는 `core:default`, `dialog:allow-open`뿐(opener는 Rust에서 직접 호출).
+- 데이터 폴더: `%APPDATA%\com.local.desktopwidget\` (settings.json, data.json, state.json, startup.log). 할일 로그 기본 폴더: `%USERPROFILE%\DesktopWidget\logs\` (`settings.logDir`로 변경). WebView2 데이터는 `%LOCALAPPDATA%\com.local.desktopwidget\`.
+- 프론트: `src/api/*.ts`가 `invoke` 래퍼(Rust 구조체와 같은 camelCase 타입), `src/widget/`가 화면. 섹션은 `src/widget/sections/*Section.tsx`(공통 스타일 `sections.css`)이고 `WidgetLayout.tsx`의 `BODIES`에서 제목과 연결한다. 테스트는 `src/test/mockInvoke.ts`로 명령을 흉내 낸다.
 
 ## 무엇을 만드는가
 
@@ -48,14 +51,14 @@ Windows 바탕화면에 붙어 있는 **위젯형 로컬 데스크톱 앱** (Win
 ## 구현 시 놓치기 쉬운 규칙
 
 - **갱신 방식이 두 종류**: 캘린더만 스케줄 갱신(하루 2회, 시각 설정 가능), 나머지 섹션은 조작 즉시 반영.
-- **할일 일일 정리(FR-2.5~2.7)**: 매일 아침 1회 완료 항목을 화면에서 제거하고 미완료만 남긴다. 등록/완료 내역은 **날짜별 로그 파일**로 설정된 폴더에 남긴다. 완료 시 회색+취소선, 등록일/완료일 표시.
+- **할일 일일 정리(FR-2.5~2.7)**: 매일 아침 1회(기본 06:00) 완료 항목을 화면에서 제거하고 미완료만 남긴다. 등록/완료/완료취소/삭제는 **주 1개 로그 파일**(`YYYY-MM-DD_week.md`, 월요일 시작, 날짜 제목 아래 한 줄씩)에 남긴다(2026-12-03 결정). 완료 시 회색+취소선, 등록일/완료일 표시.
 - **"오늘 잊지 말아야 할 내용"은 로그를 남기지 않고, 자동으로 비우지도 않는다** (FR-4.2, 4.3) — 할일과 저장·정리 로직을 공유할 때 주의.
 - 갱신 시각, 로그 폴더, 이미지 경로, 위젯 위치/모니터 등은 하드코딩하지 말고 설정값으로 (NFR-4).
-- 성능 목표: 유휴 CPU ≈ 0%, 메모리 WebView2 포함 **Private 합계 200MB 이하** (NFR-1, 2026-12-03 변경; 1단계 빈 화면 실측 약 155MB). 폴링/타이머 남용 금지 — 스케줄 작업은 다음 실행 시각까지 대기하는 방식으로.
+- 성능 목표: 유휴 CPU ≈ 0%, 메모리 WebView2 포함 **Private 합계 200MB 이하** (NFR-1, 2026-12-03 변경; 1단계 빈 화면 실측 약 155MB, 2단계 157MB). 폴링/타이머 남용 금지 — 스케줄 작업은 다음 실행 시각까지 대기하는 방식으로.
 - 다중 모니터에서 지정 위치 고정 (NFR-D.4).
 - **자동 실행하지 않는다** (NFR-D.5, 2026-12-03 변경): 사용자가 직접 실행. 앱 시작 시 `autostart::unregister()`가 예전 빌드의 Run 등록을 지운다. 배경: 이 PC에서 HKCU Run 등록이 로그인 때 3번 연속 실행되지 않았고(따옴표 경로·승인 값 제거 후에도), **원인은 밝히지 못했다.** 자동 실행을 다시 넣게 되면 Run 키 대신 다른 방식(시작프로그램 폴더, 작업 스케줄러)부터 검토할 것.
 
 ## 미정 항목 (Requirement.md 8장)
 
 아래는 아직 결정되지 않았다. 구현 중 필요해지면 임의로 정하지 말고 사용자에게 확인한다:
-(설계 문서에 [제안] 기본값이 있음) 할일 정리 시각, 로그 폴더·파일 형식, 캘린더 갱신 시각 2회, 위젯 기본 위치/크기/투명도, click-through 여부, 연동할 캘린더 계정.
+(설계 문서에 [제안] 기본값이 있음) 캘린더 갱신 시각 2회, 위젯 기본 위치/크기/투명도, click-through 여부, 연동할 캘린더 계정.
