@@ -7,7 +7,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - **1단계(기반) 구현 완료** (브랜치 `phase1-foundation`): 빈 3열 위젯, 바탕화면 고정 창, 트레이, 중복 실행 방지, 설정 저장. 섹션 기능(할일 등)은 2단계부터. 실측 결과: [docs/notes/phase1-checks.md](docs/notes/phase1-checks.md)
 - **2단계(로컬 CRUD) 완료 · PR #3 병합** (2026-12-05): 할일(주간 로그·아침 정리), 오늘 잊지 말 것, 즐겨찾기, 프로그램 바로가기. 실측·점검·Ruling·미룬 항목: [docs/notes/phase2-checks.md](docs/notes/phase2-checks.md)
 - **3단계(개인 Rule 이미지 + 큰 창 + 칸 크기 조절) 완료 · PR #4 병합** (2026-12-05 13:38, 병합 커밋 `8230c70`): 규칙 이미지 여러 장 등록·교체·삭제·크게 보기, 지정 모니터 가운데 1536×1000(기본 주 모니터), 칸 경계 끌기·저장. 실측·Ruling·미룬 항목: [docs/notes/phase3-checks.md](docs/notes/phase3-checks.md)
-- **다음: 옵션 설정 기능(⚙ 설정 화면·위치 이동·맨 앞 단축키), 시작 전.** 이어서 하는 세션은 먼저 [docs/notes/settings-window-handoff.md](docs/notes/settings-window-handoff.md)를 읽고 brainstorming부터.
+- **다음: 설정 패널(⚙·위치·크기·맨 앞 단축키) — 설계 승인·계획 작성 완료, 구현 시작 전** (브랜치 `settings-panel`, 2026-12-05). 이어서 하는 세션은 먼저 [docs/notes/settings-panel-handoff.md](docs/notes/settings-panel-handoff.md)를 읽고 계획 Task 1부터. 색상 변경은 범위 제외.
 - ⚠ **Claude 앱 안에서 설치·실행하면 `%APPDATA%`·`%LOCALAPPDATA%`가 `Packages\Claude_pzs8sxrjxfjjc\LocalCache\`로 가상화된다.** 사용자 실제 설치는 사용자가 탐색기에서 설치 파일을 직접 실행하고, 실제 데이터 확인은 UNC(`//localhost/c$/Users/ktgma/AppData/...`)로. 자세히: settings-window-handoff.md 3장
 - 기능 ID(FR-x.x, NFR-x)는 Requirement.md 기준이다. 구현·커밋·논의 시 이 ID로 참조한다.
 - **설계 문서:** [docs/superpowers/specs/2026-12-02-desktop-widget-design.md](docs/superpowers/specs/2026-12-02-desktop-widget-design.md) — 구조·데이터 저장·스케줄러·개발 단계의 기준. [결정]/[제안] 표기를 구분해서 읽는다.
