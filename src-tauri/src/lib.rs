@@ -1,6 +1,7 @@
 mod autostart;
 mod data;
 mod placement;
+mod scheduler;
 mod settings;
 mod startup_log;
 mod store;
@@ -40,6 +41,8 @@ pub fn run() {
                 startup_log::problem(&data_dir, &format!("tray setup failed: {e}"));
             }
             place_and_show(app.handle());
+            // 시작하자마자 한 번 확인(꺼져 있던 동안 놓친 아침 정리) → 이후 최대 5분 간격.
+            scheduler::start(app.handle().clone());
             Ok(())
         })
         .on_window_event(|window, event| {

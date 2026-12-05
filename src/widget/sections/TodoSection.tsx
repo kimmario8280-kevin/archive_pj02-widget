@@ -4,6 +4,7 @@ import {
   deleteTodo,
   formatMD,
   getTodos,
+  onTodosChanged,
   toggleTodo,
   type Todo,
   type TodosResponse,
@@ -20,6 +21,20 @@ export function TodoSection() {
     getTodos()
       .then(setTodos)
       .catch((e) => setError(String(e)));
+  }, []);
+
+  // 아침 정리처럼 Rust가 목록을 바꾸면 이벤트로 받는다 (polling 없음).
+  useEffect(() => {
+    let unlisten: (() => void) | undefined;
+    let gone = false;
+    onTodosChanged(setTodos).then((u) => {
+      if (gone) u();
+      else unlisten = u;
+    });
+    return () => {
+      gone = true;
+      unlisten?.();
+    };
   }, []);
 
   /** 명령 결과를 반영한다. 성공하면 true. */

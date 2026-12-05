@@ -2,13 +2,14 @@
 //! 순서는 항상 "데이터 저장 성공 → 로그 기록". 로그가 실패해도 저장은 유지하고 경고만 돌려준다.
 
 use crate::data::{DataStore, Todo, new_id, not_found};
+use crate::scheduler;
 use crate::settings::{self, SettingsState};
 use crate::startup_log;
 use crate::todo_log::{self, LogEvent};
-use chrono::{DateTime, Local, NaiveDate};
+use chrono::{DateTime, Local, NaiveDate, NaiveDateTime, NaiveTime};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 /// 앞뒤 공백 제거, 줄바꿈은 공백으로. 비면 거부.
 pub fn clean_text(s: &str) -> Result<String, String> {
@@ -99,6 +100,43 @@ pub fn apply_and_log(
             .map(|e| format!("로그 기록 실패: {} ({e})", dir.display())),
     };
     Ok(TodosResponse { todos, log_error })
+}
+
+/// 아침 정리 (FR-2.5, 2.6): 때가 됐으면 완료 항목을 지우고 정리 날짜를 남긴다.
+/// 정리했으면 남은 목록을, 할 때가 아니면 None을 돌려준다. 로그는 남기지 않는다(계획 결정 4).
+pub fn cleanup_if_due(
+    store: &DataStore,
+    state_path: &Path,
+    now: NaiveDateTime,
+    at: NaiveTime,
+) -> Result<Option<Vec<Todo>>, String> {
+    let mut state = scheduler::load_state(state_path);
+    if !scheduler::cleanup_due(state.last_todo_cleanup, now, at) {
+        return Ok(None);
+    }
+    let todos = store.update(|d| {
+        remove_completed(&mut d.todos);
+        Ok(d.todos.clone())
+    })?;
+    state.last_todo_cleanup = Some(now.date());
+    scheduler::save_state(state_path, &state)
+        .map_err(|e| format!("정리 날짜를 저장하지 못했습니다: {e}"))?;
+    Ok(Some(todos))
+}
+
+/// 스케줄러가 부른다: 정리했으면 화면에 `todos-changed`를 보낸다. 실패는 startup.log에.
+pub fn run_cleanup_if_due(app: &AppHandle, now: NaiveDateTime, at: NaiveTime) {
+    let Ok(data_dir) = app.path().app_data_dir() else { return };
+    let store = app.state::<DataStore>();
+    match cleanup_if_due(&store, &scheduler::state_path(&data_dir), now, at) {
+        Ok(Some(todos)) => {
+            if let Err(e) = app.emit("todos-changed", todos) {
+                startup_log::problem(&data_dir, &format!("todos-changed 알림 실패: {e}"));
+            }
+        }
+        Ok(None) => {}
+        Err(e) => startup_log::problem(&data_dir, &format!("할일 아침 정리 실패: {e}")),
+    }
 }
 
 fn current_log_dir(app: &AppHandle, settings: &SettingsState) -> Option<PathBuf> {
@@ -231,6 +269,51 @@ mod tests {
         assert!(text.ends_with(
             "- 09:12 등록: 견적서\n- 17:40 완료: 견적서 (등록 2026-12-03)\n- 18:02 완료취소: 견적서\n- 18:05 삭제: 견적서\n"
         ));
+    }
+
+    #[test]
+    fn cleanup_removes_completed_once_per_day_and_records_date() {
+        use chrono::{NaiveDate, NaiveTime};
+        let dir = tempfile::tempdir().unwrap();
+        let (store, _) = DataStore::open(dir.path());
+        let state = scheduler::state_path(dir.path());
+        let six = NaiveTime::from_hms_opt(6, 0, 0).unwrap();
+        let at = |day: u32, h: u32, m: u32| {
+            NaiveDate::from_ymd_opt(2026, 12, day).unwrap().and_hms_opt(h, m, 0).unwrap()
+        };
+        store
+            .update(|d| {
+                let id = add(&mut d.todos, "끝난 일".into(), now(9, 0)).id;
+                add(&mut d.todos, "남은 일".into(), now(9, 1));
+                toggle(&mut d.todos, &id, now(10, 0)).map(|_| ())
+            })
+            .unwrap();
+        scheduler::save_state(&state, &scheduler::RunState { version: 1, last_todo_cleanup: NaiveDate::from_ymd_opt(2026, 12, 3) }).unwrap();
+
+        assert_eq!(cleanup_if_due(&store, &state, at(3, 18, 0), six).unwrap(), None); // 오늘은 이미 정리함
+        assert_eq!(cleanup_if_due(&store, &state, at(4, 5, 59), six).unwrap(), None); // 정리 시각 전
+        let left = cleanup_if_due(&store, &state, at(4, 6, 0), six).unwrap().unwrap();
+        assert_eq!(left.iter().map(|t| t.text.as_str()).collect::<Vec<_>>(), ["남은 일"]);
+        assert_eq!(scheduler::load_state(&state).last_todo_cleanup, NaiveDate::from_ymd_opt(2026, 12, 4));
+        assert_eq!(cleanup_if_due(&store, &state, at(4, 7, 0), six).unwrap(), None); // 하루 한 번
+        let (reopened, _) = DataStore::open(dir.path());
+        assert_eq!(reopened.read(|d| d.todos.len()), 1);
+    }
+
+    #[test]
+    fn cleanup_does_not_touch_reminders() {
+        let dir = tempfile::tempdir().unwrap();
+        let (store, _) = DataStore::open(dir.path());
+        store
+            .update(|d| {
+                d.reminders.push(crate::data::Reminder { id: "r".into(), text: "우산".into() });
+                Ok(())
+            })
+            .unwrap();
+        let at = chrono::NaiveDate::from_ymd_opt(2026, 12, 4).unwrap().and_hms_opt(7, 0, 0).unwrap();
+        let six = chrono::NaiveTime::from_hms_opt(6, 0, 0).unwrap();
+        cleanup_if_due(&store, &scheduler::state_path(dir.path()), at, six).unwrap();
+        assert_eq!(store.read(|d| d.reminders.len()), 1); // FR-4.3: 자동으로 비우지 않음
     }
 
     #[test]
