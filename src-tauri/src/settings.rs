@@ -18,6 +18,14 @@ pub struct Settings {
     pub locked: bool,
     pub click_through: bool,
     // 자동 실행(autostart)은 2026-12-03 사용자 결정으로 제거 — 옛 파일의 값은 무시된다.
+    /// 위젯 창: 띄울 모니터·크기(논리 픽셀). 작업 영역 가운데에 놓는다.
+    pub window: WindowSettings,
+    /// 열·섹션 칸 비율 (경계를 끌면 `save_layout`으로 저장).
+    pub layout: Layout,
+    /// 규칙 이미지 가로·세로 최대 픽셀. 넘으면 등록 거절.
+    pub rule_image_max_px: u32,
+    /// 규칙 이미지 최대 장수 (메모리 NFR-1 — 2장에 약 191MB). 넘으면 등록 거절.
+    pub rule_image_max_count: u32,
 }
 
 impl Default for Settings {
@@ -30,7 +38,55 @@ impl Default for Settings {
             opacity: 0.85,
             locked: true,
             click_through: false,
+            window: WindowSettings::default(),
+            layout: Layout::default(),
+            rule_image_max_px: 4000,
+            rule_image_max_count: 3,
         }
+    }
+}
+
+/// 창 최소 크기(논리 픽셀). 이보다 작으면 기본 크기로 고친다.
+const MIN_WINDOW: (f64, f64) = (400.0, 300.0);
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct WindowSettings {
+    /// 모니터 이름(예: `\\.\DISPLAY2`). None이거나 못 찾으면 주 모니터.
+    pub monitor: Option<String>,
+    pub width: f64,
+    pub height: f64,
+}
+
+impl Default for WindowSettings {
+    fn default() -> Self {
+        Self { monitor: None, width: 1536.0, height: 1000.0 }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Layout {
+    /// 3열의 폭 비율.
+    pub columns: Vec<f64>,
+    /// 열마다 위·아래 섹션 높이 비율 (3열 × 2개).
+    pub rows: Vec<Vec<f64>>,
+}
+
+impl Default for Layout {
+    fn default() -> Self {
+        Self { columns: vec![1.0, 1.2, 1.2], rows: vec![vec![1.0, 1.0]; 3] }
+    }
+}
+
+impl Layout {
+    /// columns 3개, rows 3개×각 2개, 모두 유한한 양수.
+    pub fn is_valid(&self) -> bool {
+        let ok = |v: &f64| v.is_finite() && *v > 0.0;
+        self.columns.len() == 3
+            && self.columns.iter().all(ok)
+            && self.rows.len() == 3
+            && self.rows.iter().all(|r| r.len() == 2 && r.iter().all(ok))
     }
 }
 
@@ -84,6 +140,27 @@ impl Settings {
             notes.push("logDir가 비어 있어 기본 로그 폴더를 씁니다".into());
             self.log_dir = None;
         }
+        let (w, h) = (self.window.width, self.window.height);
+        if !(w.is_finite() && h.is_finite() && w >= MIN_WINDOW.0 && h >= MIN_WINDOW.1) {
+            notes.push(format!(
+                "window 크기 {w}×{h}가 {}×{}보다 작거나 숫자가 아니라 {}×{}로 바꿉니다",
+                MIN_WINDOW.0, MIN_WINDOW.1, d.window.width, d.window.height
+            ));
+            self.window.width = d.window.width;
+            self.window.height = d.window.height;
+        }
+        if !self.layout.is_valid() {
+            notes.push("layout 칸 비율이 올바르지 않아 기본값으로 바꿉니다".into());
+            self.layout = d.layout;
+        }
+        if self.rule_image_max_px == 0 {
+            notes.push(format!("ruleImageMaxPx가 0이라 {}로 바꿉니다", d.rule_image_max_px));
+            self.rule_image_max_px = d.rule_image_max_px;
+        }
+        if self.rule_image_max_count == 0 {
+            notes.push(format!("ruleImageMaxCount가 0이라 {}로 바꿉니다", d.rule_image_max_count));
+            self.rule_image_max_count = d.rule_image_max_count;
+        }
         (self, notes)
     }
 }
@@ -132,6 +209,45 @@ pub fn get_settings(state: tauri::State<SettingsState>) -> Settings {
     state.0.lock().expect("settings lock poisoned").clone()
 }
 
+/// 칸 비율만 바꿔 저장한다. 파일을 다시 읽어 `layout` 칸만 바꾸므로,
+/// 앱이 켜진 동안 손으로 고친 다른 값(창 모니터·로그 폴더 등)을 덮어쓰지 않는다.
+/// 파일을 읽지 못하거나(잠금·권한) 깨져 있으면 덮어쓰지 않고 거절한다. 파일이 없으면 메모리 설정 전체를 쓴다.
+/// 메모리 값은 저장에 성공했을 때만 바꾼다.
+pub fn save_layout_to(state: &SettingsState, app_data_dir: &Path, layout: Layout) -> Result<(), String> {
+    if !layout.is_valid() {
+        return Err("칸 비율 값이 올바르지 않습니다".into());
+    }
+    let path = settings_path(app_data_dir);
+    let mut s = state.0.lock().expect("settings lock poisoned");
+    let refuse = |e: String| format!("설정 파일을 읽지 못해 칸 크기를 저장하지 않았습니다: {e}");
+    let mut doc = match std::fs::read_to_string(&path) {
+        Ok(text) => match serde_json::from_str::<serde_json::Value>(&text) {
+            Ok(v) if v.is_object() => v,
+            Ok(_) => return Err(refuse("JSON 객체가 아닙니다".into())),
+            Err(e) => return Err(refuse(e.to_string())),
+        },
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            serde_json::to_value(&*s).map_err(|e| format!("설정을 저장하지 못했습니다: {e}"))?
+        }
+        Err(e) => return Err(refuse(e.to_string())),
+    };
+    doc["layout"] = serde_json::to_value(&layout).map_err(|e| format!("설정을 저장하지 못했습니다: {e}"))?;
+    store::save_atomic(&path, &doc).map_err(|e| format!("설정을 저장하지 못했습니다: {e}"))?;
+    s.layout = layout;
+    Ok(())
+}
+
+#[tauri::command(async)]
+pub fn save_layout(
+    app: tauri::AppHandle,
+    state: tauri::State<SettingsState>,
+    layout: Layout,
+) -> Result<(), String> {
+    use tauri::Manager;
+    let dir = app.path().app_data_dir().map_err(|e| format!("설정을 저장하지 못했습니다: {e}"))?;
+    save_layout_to(&state, &dir, layout)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -145,6 +261,129 @@ mod tests {
         assert_eq!(s.log_dir, None);
         assert_eq!(s.opacity, 0.85);
         assert!(s.locked && !s.click_through);
+        assert_eq!(s.window, WindowSettings { monitor: None, width: 1536.0, height: 1000.0 });
+        assert_eq!(s.layout.columns, vec![1.0, 1.2, 1.2]);
+        assert_eq!(s.layout.rows, vec![vec![1.0, 1.0]; 3]);
+        assert_eq!(s.rule_image_max_px, 4000);
+        assert_eq!(s.rule_image_max_count, 3);
+    }
+
+    #[test]
+    fn old_file_without_phase3_fields_gets_defaults() {
+        let s: Settings = serde_json::from_str(r#"{"version":1,"opacity":0.7}"#).unwrap();
+        let d = Settings::default();
+        assert_eq!(s.window, d.window);
+        assert_eq!(s.layout, d.layout);
+        assert_eq!(s.rule_image_max_px, 4000);
+    }
+
+    #[test]
+    fn sanitize_fixes_bad_window_layout_and_max_px() {
+        let s = Settings {
+            window: WindowSettings { monitor: Some(r"\\.\DISPLAY2".into()), width: 0.0, height: 1000.0 },
+            layout: Layout { columns: vec![1.0, -1.0, 1.0], rows: vec![vec![1.0, 1.0]] },
+            rule_image_max_px: 0,
+            ..Settings::default()
+        };
+        let (fixed, notes) = s.sanitize();
+        let d = Settings::default();
+        assert_eq!(fixed.window.monitor.as_deref(), Some(r"\\.\DISPLAY2"));
+        assert_eq!((fixed.window.width, fixed.window.height), (d.window.width, d.window.height));
+        assert_eq!(fixed.layout, d.layout);
+        assert_eq!(fixed.rule_image_max_px, 4000);
+        assert_eq!(notes.len(), 3, "{notes:?}");
+    }
+
+    #[test]
+    fn sanitize_rejects_small_or_non_finite_window() {
+        for (w, h) in [(399.0, 600.0), (800.0, 299.0), (f64::NAN, 600.0), (f64::INFINITY, 600.0)] {
+            let s = Settings { window: WindowSettings { monitor: None, width: w, height: h }, ..Settings::default() };
+            let (fixed, notes) = s.sanitize();
+            assert_eq!(fixed.window, WindowSettings::default(), "{w}x{h}");
+            assert_eq!(notes.len(), 1);
+        }
+    }
+
+    #[test]
+    fn layout_validity() {
+        assert!(Layout::default().is_valid());
+        let bad = [
+            Layout { columns: vec![1.0, 1.0], ..Layout::default() },
+            Layout { columns: vec![1.0, 0.0, 1.0], ..Layout::default() },
+            Layout { columns: vec![1.0, f64::NAN, 1.0], ..Layout::default() },
+            Layout { rows: vec![vec![1.0, 1.0], vec![1.0, 1.0], vec![1.0]], ..Layout::default() },
+            Layout { rows: vec![vec![1.0, 1.0]; 2], ..Layout::default() },
+        ];
+        for l in bad {
+            assert!(!l.is_valid(), "{l:?}");
+        }
+    }
+
+    #[test]
+    fn save_layout_to_rejects_invalid_and_persists_valid() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = SettingsState(Mutex::new(Settings::default()));
+        let bad = Layout { columns: vec![1.0, -1.0, 1.0], ..Layout::default() };
+        assert_eq!(
+            save_layout_to(&state, dir.path(), bad),
+            Err("칸 비율 값이 올바르지 않습니다".to_string())
+        );
+        assert!(!settings_path(dir.path()).exists());
+
+        let good = Layout { columns: vec![1.5, 1.0, 0.7], rows: vec![vec![2.0, 1.0], vec![1.0, 1.0], vec![0.5, 1.5]] };
+        save_layout_to(&state, dir.path(), good.clone()).unwrap();
+        assert_eq!(state.0.lock().unwrap().layout, good);
+        assert_eq!(load(dir.path()).0.layout, good);
+    }
+
+    /// 리뷰 I-1: 읽지 못하는 settings.json(잠금·권한 등)을 기본값으로 덮어쓰면 안 된다.
+    #[test]
+    fn save_layout_to_refuses_when_file_unreadable_and_keeps_memory() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(settings_path(dir.path())).unwrap(); // 파일 자리에 폴더 → 읽기 실패
+        let state = SettingsState(Mutex::new(Settings::default()));
+        let good = Layout { columns: vec![1.5, 1.0, 0.7], ..Layout::default() };
+        let err = save_layout_to(&state, dir.path(), good).unwrap_err();
+        assert!(err.starts_with("설정 파일을 읽지 못해 칸 크기를 저장하지 않았습니다"), "{err}");
+        assert_eq!(state.0.lock().unwrap().layout, Layout::default());
+        assert!(settings_path(dir.path()).is_dir());
+    }
+
+    /// 리뷰 I-1: 앱이 켜진 동안 손으로 고친 다른 값은 칸 크기 저장 뒤에도 남아야 한다.
+    #[test]
+    fn save_layout_to_keeps_other_fields_edited_on_disk() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = SettingsState(Mutex::new(Settings::default()));
+        let on_disk = r#"{"version":1,"logDir":"D:\\로그","window":{"monitor":"\\\\.\\DISPLAY2","width":1536,"height":1000},"futureKey":7}"#;
+        std::fs::write(settings_path(dir.path()), on_disk).unwrap();
+        let good = Layout { columns: vec![1.5, 1.0, 0.7], ..Layout::default() };
+        save_layout_to(&state, dir.path(), good.clone()).unwrap();
+        let v: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(settings_path(dir.path())).unwrap()).unwrap();
+        assert_eq!(v["logDir"], r"D:\로그");
+        assert_eq!(v["window"]["monitor"], r"\\.\DISPLAY2");
+        assert_eq!(v["futureKey"], 7);
+        assert_eq!(serde_json::from_value::<Layout>(v["layout"].clone()).unwrap(), good);
+        assert_eq!(state.0.lock().unwrap().layout, good);
+    }
+
+    #[test]
+    fn save_layout_to_refuses_corrupt_file() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(settings_path(dir.path()), "{ broken").unwrap();
+        let state = SettingsState(Mutex::new(Settings::default()));
+        let good = Layout { columns: vec![1.5, 1.0, 0.7], ..Layout::default() };
+        assert!(save_layout_to(&state, dir.path(), good).is_err());
+        assert_eq!(std::fs::read_to_string(settings_path(dir.path())).unwrap(), "{ broken");
+        assert_eq!(state.0.lock().unwrap().layout, Layout::default());
+    }
+
+    #[test]
+    fn sanitize_fixes_zero_rule_image_max_count() {
+        let s = Settings { rule_image_max_count: 0, ..Settings::default() };
+        let (fixed, notes) = s.sanitize();
+        assert_eq!(fixed.rule_image_max_count, 3);
+        assert_eq!(notes.len(), 1);
     }
 
     #[test]
@@ -162,6 +401,7 @@ mod tests {
         let j = serde_json::to_value(Settings::default()).unwrap();
         assert!(j.get("todoCleanupTime").is_some());
         assert!(j.get("calendarRefreshTimes").is_some());
+        assert!(j.get("ruleImageMaxPx").is_some());
     }
 
     #[test]

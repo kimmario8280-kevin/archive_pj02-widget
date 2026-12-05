@@ -1,5 +1,6 @@
 .widget {
   box-sizing: border-box;
+  position: relative;
   display: grid;
   grid-template-columns: 1fr 1.2fr 1.2fr;
   width: 100vw;
@@ -15,6 +16,7 @@
   display: grid;
   grid-template-rows: 1fr 1fr;
   min-width: 0;
+  min-height: 0;
 }
 
 /* 열 사이 세로 구분선 */
@@ -36,4 +38,29 @@
   margin: 0 0 8px;
   font-size: 15px;
   font-weight: 600;
+}
+
+/* 칸 경계 손잡이 (끌어서 크기 조절). 선 위에 6px 폭으로 겹쳐 놓는다. */
+.split {
+  position: absolute;
+  z-index: 10;
+  touch-action: none;
+}
+
+.split-col {
+  top: 0;
+  bottom: 0;
+  width: 6px;
+  margin-left: -3px;
+  cursor: col-resize;
+}
+
+.split-row {
+  height: 6px;
+  margin-top: -3px;
+  cursor: row-resize;
+}
+
+.split:hover {
+  background: rgba(255, 255, 255, 0.15);
 }

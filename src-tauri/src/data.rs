@@ -41,6 +41,14 @@ pub struct Favorite {
     pub url: String,
 }
 
+/// 규칙 이미지 한 장: 복사본 파일 이름(`<app_data_dir>\images\` 안).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct RuleImage {
+    pub id: String,
+    pub file_name: String,
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase", default)]
 pub struct AppData {
@@ -49,6 +57,7 @@ pub struct AppData {
     pub reminders: Vec<Reminder>,
     pub shortcuts: Vec<Shortcut>,
     pub favorites: Vec<Favorite>,
+    pub rule_images: Vec<RuleImage>,
 }
 
 impl Default for AppData {
@@ -59,6 +68,7 @@ impl Default for AppData {
             reminders: vec![],
             shortcuts: vec![],
             favorites: vec![],
+            rule_images: vec![],
         }
     }
 }
@@ -232,5 +242,13 @@ mod tests {
     fn missing_sections_load_as_empty() {
         let d: AppData = serde_json::from_str(r#"{"version":1,"todos":[]}"#).unwrap();
         assert!(d.reminders.is_empty() && d.shortcuts.is_empty() && d.favorites.is_empty());
+    }
+
+    #[test]
+    fn missing_rule_images_section_loads_as_empty() {
+        let d: AppData = serde_json::from_str(r#"{"version":1,"todos":[]}"#).unwrap();
+        assert!(d.rule_images.is_empty());
+        let j = serde_json::to_value(RuleImage { id: "i".into(), file_name: "a.png".into() }).unwrap();
+        assert_eq!(j["fileName"], "a.png");
     }
 }
