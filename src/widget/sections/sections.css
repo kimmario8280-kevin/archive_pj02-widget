@@ -142,3 +142,49 @@
 .item.missing .item-link {
   color: #f5c451;
 }
+
+/* 개인 Rule 이미지: 칸 폭에 맞춰 비율 유지, 교체·✕는 이미지 아래 */
+.item.rule-image {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+  padding: 4px 0;
+}
+
+.rule-image-thumb {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 4px;
+  cursor: zoom-in;
+}
+
+.rule-image-missing {
+  margin: 0;
+}
+
+.rule-image-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 4px;
+}
+
+/* 크게 보기: 위젯 창 전체를 덮고, 원본보다 키우지 않는다 */
+.rule-image-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  padding: 12px;
+  background: rgba(0, 0, 0, 0.85);
+  cursor: zoom-out;
+}
+
+.rule-image-overlay img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
