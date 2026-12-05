@@ -25,6 +25,12 @@ serde_json = "1"
 chrono = { version = "0.4", features = ["serde"] }
 tauri-plugin-dialog = "2"
 imagesize = { version = "0.15", default-features = false, features = ["png", "jpeg", "webp", "gif"] }
+# 4단계 캘린더(ICS): 다운로드는 rustls만(gzip 끔), 파서만, 반복 전개, 시간대, 자격 증명 관리자
+ureq = { version = "3.5", default-features = false, features = ["rustls"] }
+icalendar = { version = "0.17", default-features = false, features = ["parser"] }
+rrule = "0.14"
+chrono-tz = "0.10"
+keyring = { version = "3.6", features = ["windows-native"] }
 
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration

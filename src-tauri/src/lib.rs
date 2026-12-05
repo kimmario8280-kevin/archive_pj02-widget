@@ -1,4 +1,5 @@
 mod autostart;
+mod calendar;
 mod data;
 mod favorites;
 mod hotkey;
