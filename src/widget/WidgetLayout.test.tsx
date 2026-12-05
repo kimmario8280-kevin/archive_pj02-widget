@@ -23,6 +23,7 @@ beforeEach(() =>
     get_calendar_status: { hasUrl: false, refreshing: false, lastSuccess: null, lastAttempt: null, lastError: null },
     save_layout: null,
     bring_widget_to_front: null,
+    set_opacity: null,
     // 설정 패널(⚙)이 열릴 때 부르는 명령들
     get_settings: {
       window: { monitor: null, anchor: "center", width: 1536, height: 1000 },
@@ -128,6 +129,15 @@ test("gear_brings_widget_to_front", async () => {
   expect(fronts()).toHaveLength(0);
   fireEvent.click(screen.getByRole("button", { name: "설정" }));
   expect(fronts()).toHaveLength(1);
+  await screen.findByRole("combobox", { name: "모니터" });
+});
+
+test("opacity_slider_changes_widget_background", async () => {
+  render(<WidgetLayout opacity={0.85} layout={DEFAULT_LAYOUT} />);
+  expect(screen.getByTestId("widget").style.getPropertyValue("--widget-bg-alpha")).toBe("0.85");
+  fireEvent.click(screen.getByRole("button", { name: "설정" }));
+  fireEvent.change(await screen.findByRole("slider", { name: "배경 진하기" }), { target: { value: "0.5" } });
+  expect(screen.getByTestId("widget").style.getPropertyValue("--widget-bg-alpha")).toBe("0.5");
   await screen.findByRole("combobox", { name: "모니터" });
 });
 

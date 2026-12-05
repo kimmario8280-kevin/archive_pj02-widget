@@ -91,6 +91,9 @@ export const getHotkeyStatus = () => invoke<HotkeyStatus>("get_hotkey_status");
 export const setHotkey = (hotkey: string | null) => invoke<HotkeyStatus>("set_hotkey", { hotkey });
 
 /** 키를 녹음하는 동안 지금 단축키를 잠시 풀기(true) / 다시 등록(false). */
+/** 투명도(배경 진하기, 0~1) 저장. */
+export const setOpacity = (opacity: number) => invoke<null>("set_opacity", { opacity });
+
 /** 위젯을 맨 앞으로 꺼낸다(⚙를 열 때). 포커스를 잃으면 다시 바닥으로. */
 export const bringWidgetToFront = () => invoke<null>("bring_widget_to_front");
 

@@ -44,9 +44,10 @@ const sameLayout = (a: Layout, b: Layout) =>
   a.rows.every((r, i) => r.every((v, j) => near(v, b.rows[i][j])));
 const pct = (part: number, total: number) => `${(part / total) * 100}%`;
 
-export function WidgetLayout({ opacity, layout: initial }: { opacity: number; layout: Layout }) {
+export function WidgetLayout({ opacity: initialOpacity, layout: initial }: { opacity: number; layout: Layout }) {
   const [layout, setLayout] = useState(initial);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [opacity, setOpacity] = useState(initialOpacity);
   const widgetRef = useRef<HTMLDivElement>(null);
   const drag = useRef<Drag | null>(null);
   const latest = useRef(layout);
@@ -163,7 +164,9 @@ export function WidgetLayout({ opacity, layout: initial }: { opacity: number; la
         }}>
         ⚙
       </button>
-      {settingsOpen && <SettingsPanel onClose={() => setSettingsOpen(false)} />}
+      {settingsOpen && (
+        <SettingsPanel onClose={() => setSettingsOpen(false)} opacity={opacity} onOpacityChange={setOpacity} />
+      )}
     </div>
   );
 }
