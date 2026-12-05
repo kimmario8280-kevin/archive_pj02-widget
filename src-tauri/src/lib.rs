@@ -58,6 +58,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             settings::get_settings,
+            settings::save_layout,
             todos::get_todos,
             todos::add_todo,
             todos::toggle_todo,

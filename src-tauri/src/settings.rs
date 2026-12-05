@@ -18,6 +18,12 @@ pub struct Settings {
     pub locked: bool,
     pub click_through: bool,
     // 자동 실행(autostart)은 2026-12-03 사용자 결정으로 제거 — 옛 파일의 값은 무시된다.
+    /// 위젯 창: 띄울 모니터·크기(논리 픽셀). 작업 영역 가운데에 놓는다.
+    pub window: WindowSettings,
+    /// 열·섹션 칸 비율 (경계를 끌면 `save_layout`으로 저장).
+    pub layout: Layout,
+    /// 규칙 이미지 가로·세로 최대 픽셀. 넘으면 등록 거절.
+    pub rule_image_max_px: u32,
 }
 
 impl Default for Settings {
@@ -30,7 +36,54 @@ impl Default for Settings {
             opacity: 0.85,
             locked: true,
             click_through: false,
+            window: WindowSettings::default(),
+            layout: Layout::default(),
+            rule_image_max_px: 4000,
         }
+    }
+}
+
+/// 창 최소 크기(논리 픽셀). 이보다 작으면 기본 크기로 고친다.
+const MIN_WINDOW: (f64, f64) = (400.0, 300.0);
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct WindowSettings {
+    /// 모니터 이름(예: `\\.\DISPLAY2`). None이거나 못 찾으면 주 모니터.
+    pub monitor: Option<String>,
+    pub width: f64,
+    pub height: f64,
+}
+
+impl Default for WindowSettings {
+    fn default() -> Self {
+        Self { monitor: None, width: 1536.0, height: 1000.0 }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Layout {
+    /// 3열의 폭 비율.
+    pub columns: Vec<f64>,
+    /// 열마다 위·아래 섹션 높이 비율 (3열 × 2개).
+    pub rows: Vec<Vec<f64>>,
+}
+
+impl Default for Layout {
+    fn default() -> Self {
+        Self { columns: vec![1.0, 1.2, 1.2], rows: vec![vec![1.0, 1.0]; 3] }
+    }
+}
+
+impl Layout {
+    /// columns 3개, rows 3개×각 2개, 모두 유한한 양수.
+    pub fn is_valid(&self) -> bool {
+        let ok = |v: &f64| v.is_finite() && *v > 0.0;
+        self.columns.len() == 3
+            && self.columns.iter().all(ok)
+            && self.rows.len() == 3
+            && self.rows.iter().all(|r| r.len() == 2 && r.iter().all(ok))
     }
 }
 
@@ -84,6 +137,23 @@ impl Settings {
             notes.push("logDir가 비어 있어 기본 로그 폴더를 씁니다".into());
             self.log_dir = None;
         }
+        let (w, h) = (self.window.width, self.window.height);
+        if !(w.is_finite() && h.is_finite() && w >= MIN_WINDOW.0 && h >= MIN_WINDOW.1) {
+            notes.push(format!(
+                "window 크기 {w}×{h}가 {}×{}보다 작거나 숫자가 아니라 {}×{}로 바꿉니다",
+                MIN_WINDOW.0, MIN_WINDOW.1, d.window.width, d.window.height
+            ));
+            self.window.width = d.window.width;
+            self.window.height = d.window.height;
+        }
+        if !self.layout.is_valid() {
+            notes.push("layout 칸 비율이 올바르지 않아 기본값으로 바꿉니다".into());
+            self.layout = d.layout;
+        }
+        if self.rule_image_max_px == 0 {
+            notes.push(format!("ruleImageMaxPx가 0이라 {}로 바꿉니다", d.rule_image_max_px));
+            self.rule_image_max_px = d.rule_image_max_px;
+        }
         (self, notes)
     }
 }
@@ -132,6 +202,31 @@ pub fn get_settings(state: tauri::State<SettingsState>) -> Settings {
     state.0.lock().expect("settings lock poisoned").clone()
 }
 
+/// 칸 비율만 바꿔 저장한다. 잘못된 값은 거절, 저장 실패 시 메모리 값을 되돌린다.
+pub fn save_layout_to(state: &SettingsState, app_data_dir: &Path, layout: Layout) -> Result<(), String> {
+    if !layout.is_valid() {
+        return Err("칸 비율 값이 올바르지 않습니다".into());
+    }
+    let mut s = state.0.lock().expect("settings lock poisoned");
+    let old = std::mem::replace(&mut s.layout, layout);
+    if let Err(e) = store::save_atomic(&settings_path(app_data_dir), &*s) {
+        s.layout = old;
+        return Err(format!("설정을 저장하지 못했습니다: {e}"));
+    }
+    Ok(())
+}
+
+#[tauri::command(async)]
+pub fn save_layout(
+    app: tauri::AppHandle,
+    state: tauri::State<SettingsState>,
+    layout: Layout,
+) -> Result<(), String> {
+    use tauri::Manager;
+    let dir = app.path().app_data_dir().map_err(|e| format!("설정을 저장하지 못했습니다: {e}"))?;
+    save_layout_to(&state, &dir, layout)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -145,6 +240,89 @@ mod tests {
         assert_eq!(s.log_dir, None);
         assert_eq!(s.opacity, 0.85);
         assert!(s.locked && !s.click_through);
+        assert_eq!(s.window, WindowSettings { monitor: None, width: 1536.0, height: 1000.0 });
+        assert_eq!(s.layout.columns, vec![1.0, 1.2, 1.2]);
+        assert_eq!(s.layout.rows, vec![vec![1.0, 1.0]; 3]);
+        assert_eq!(s.rule_image_max_px, 4000);
+    }
+
+    #[test]
+    fn old_file_without_phase3_fields_gets_defaults() {
+        let s: Settings = serde_json::from_str(r#"{"version":1,"opacity":0.7}"#).unwrap();
+        let d = Settings::default();
+        assert_eq!(s.window, d.window);
+        assert_eq!(s.layout, d.layout);
+        assert_eq!(s.rule_image_max_px, 4000);
+    }
+
+    #[test]
+    fn sanitize_fixes_bad_window_layout_and_max_px() {
+        let s = Settings {
+            window: WindowSettings { monitor: Some(r"\\.\DISPLAY2".into()), width: 0.0, height: 1000.0 },
+            layout: Layout { columns: vec![1.0, -1.0, 1.0], rows: vec![vec![1.0, 1.0]] },
+            rule_image_max_px: 0,
+            ..Settings::default()
+        };
+        let (fixed, notes) = s.sanitize();
+        let d = Settings::default();
+        assert_eq!(fixed.window.monitor.as_deref(), Some(r"\\.\DISPLAY2"));
+        assert_eq!((fixed.window.width, fixed.window.height), (d.window.width, d.window.height));
+        assert_eq!(fixed.layout, d.layout);
+        assert_eq!(fixed.rule_image_max_px, 4000);
+        assert_eq!(notes.len(), 3, "{notes:?}");
+    }
+
+    #[test]
+    fn sanitize_rejects_small_or_non_finite_window() {
+        for (w, h) in [(399.0, 600.0), (800.0, 299.0), (f64::NAN, 600.0), (f64::INFINITY, 600.0)] {
+            let s = Settings { window: WindowSettings { monitor: None, width: w, height: h }, ..Settings::default() };
+            let (fixed, notes) = s.sanitize();
+            assert_eq!(fixed.window, WindowSettings::default(), "{w}x{h}");
+            assert_eq!(notes.len(), 1);
+        }
+    }
+
+    #[test]
+    fn layout_validity() {
+        assert!(Layout::default().is_valid());
+        let bad = [
+            Layout { columns: vec![1.0, 1.0], ..Layout::default() },
+            Layout { columns: vec![1.0, 0.0, 1.0], ..Layout::default() },
+            Layout { columns: vec![1.0, f64::NAN, 1.0], ..Layout::default() },
+            Layout { rows: vec![vec![1.0, 1.0], vec![1.0, 1.0], vec![1.0]], ..Layout::default() },
+            Layout { rows: vec![vec![1.0, 1.0]; 2], ..Layout::default() },
+        ];
+        for l in bad {
+            assert!(!l.is_valid(), "{l:?}");
+        }
+    }
+
+    #[test]
+    fn save_layout_to_rejects_invalid_and_persists_valid() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = SettingsState(Mutex::new(Settings::default()));
+        let bad = Layout { columns: vec![1.0, -1.0, 1.0], ..Layout::default() };
+        assert_eq!(
+            save_layout_to(&state, dir.path(), bad),
+            Err("칸 비율 값이 올바르지 않습니다".to_string())
+        );
+        assert!(!settings_path(dir.path()).exists());
+
+        let good = Layout { columns: vec![1.5, 1.0, 0.7], rows: vec![vec![2.0, 1.0], vec![1.0, 1.0], vec![0.5, 1.5]] };
+        save_layout_to(&state, dir.path(), good.clone()).unwrap();
+        assert_eq!(state.0.lock().unwrap().layout, good);
+        assert_eq!(load(dir.path()).0.layout, good);
+    }
+
+    #[test]
+    fn save_layout_to_restores_memory_when_save_fails() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(settings_path(dir.path())).unwrap(); // 파일 자리에 폴더 → 저장 실패
+        let state = SettingsState(Mutex::new(Settings::default()));
+        let good = Layout { columns: vec![1.5, 1.0, 0.7], ..Layout::default() };
+        let err = save_layout_to(&state, dir.path(), good).unwrap_err();
+        assert!(err.starts_with("설정을 저장하지 못했습니다"), "{err}");
+        assert_eq!(state.0.lock().unwrap().layout, Layout::default());
     }
 
     #[test]
@@ -162,6 +340,7 @@ mod tests {
         let j = serde_json::to_value(Settings::default()).unwrap();
         assert!(j.get("todoCleanupTime").is_some());
         assert!(j.get("calendarRefreshTimes").is_some());
+        assert!(j.get("ruleImageMaxPx").is_some());
     }
 
     #[test]
