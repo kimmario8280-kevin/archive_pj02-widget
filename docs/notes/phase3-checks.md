@@ -10,8 +10,8 @@
 
 | 종류 | 명령 | 결과 |
 |------|------|------|
-| Rust | `cargo test --manifest-path src-tauri/Cargo.toml --lib` | **88개 통과** (2단계 69개) |
-| 프론트 | `npm test` | **40개 통과** (파일 7개, 2단계 21개) |
+| Rust | `cargo test --manifest-path src-tauri/Cargo.toml --lib` | **94개 통과** (2단계 69개, 최종 리뷰 수정 전 88개) |
+| 프론트 | `npm test` | **42개 통과** (파일 7개, 2단계 21개, 최종 리뷰 수정 전 40개) |
 | 타입 | `npx tsc --noEmit` | 오류 없음 |
 | 빌드 | `npm run tauri build` | 성공, 경고 0, 설치 파일 1.69MB |
 
@@ -66,11 +66,31 @@
 | 4 | 표시 실패(onError)는 복사본 경로로 기억 | 교체하면 경로가 바뀌어 새 이미지를 다시 시도 | 같은 경로가 되살아나면 새로고침 전까지 ⚠ |
 | 4 | 크게 보기 안의 이미지를 클릭해도 닫힘 | "오버레이 클릭으로 닫힘" 범위 | 동작 차이 하나 |
 | 5 | 창 크기·위치를 대상 모니터 배율의 물리 값으로, 위치 → 크기 순 | 배율이 다른 모니터 사이에서 크기 어긋남 방지 | **배율이 다른 환경은 미검증** |
-| 6 | 누르기만 하고 움직이지 않으면 저장 안 함 | 값이 같으면 쓸 필요 없음 | 없음 |
+| 6 | 누르기만 하거나 제자리로 돌아와 놓으면 저장 안 함 | 값이 같으면 쓸 필요 없음 (처음 구현은 실제로 동작하지 않았음 → 최종 리뷰 M3에서 고침) | 없음 |
 | 6 | 끌기 계산은 누르기 시작 시점 값 기준 | 최소 크기에서 멈춘 뒤 되돌아올 때 어긋남 방지 | 없음 |
 | 6 | 위·아래 경계 계산 기준 = 위젯 전체 높이 | 두 섹션이 열 전체 높이를 나눔 | 비율 오차 정도 |
 
-## 6. 미룬 항목 · 알아 둘 것
+## 6. 최종 리뷰 (전체 브랜치, Opus)
+
+Fable 모델은 사용 크레딧 부족(429)으로 실행되지 않아 Opus로 리뷰했다. 결과: **With fixes** — Critical 0, Important 2, Minor 7.
+
+| 지적 | 처리 | 확인 테스트 (RED → GREEN) |
+|------|------|------|
+| I-1 `save_layout`이 settings.json 전체를 메모리 값으로 덮어씀 (읽기 실패로 시작한 경우·실행 중 손으로 고친 값이 사라짐) | 파일을 다시 읽어 `layout` 칸만 바꿔 저장. 읽지 못하거나 깨져 있으면 저장 거절, 메모리도 그대로 | `save_layout_to_refuses_when_file_unreadable_and_keeps_memory`, `save_layout_to_keeps_other_fields_edited_on_disk`, `save_layout_to_refuses_corrupt_file` |
+| I-2 이미지 장수 제한 없음 (2장 191MB, 평소 상태 여유 9MB) | **사용자 결정: 상한.** 설정 `ruleImageMaxCount`(기본 **3**), 넘으면 `이미지는 최대 N장까지 등록할 수 있습니다. 다른 이미지를 삭제하거나 교체하세요.` 0이면 sanitize로 3 | `add_rejects_over_max_count_and_leaves_no_copy`, `sanitize_fixes_zero_rule_image_max_count` |
+| M3 클릭만 해도 저장 (Task 6 Ruling과 실제가 다름) | 시작 값과 비교(오차 1e-9)해서 같으면 저장 안 함 | `누르기만 하고 움직이지 않으면 저장하지 않는다`, `끌었다가 제자리로 돌아와 놓아도 저장하지 않는다` |
+| M4 이름만 `.png`인 BMP·TIFF·HEIC 등 등록됨 (WebView2가 못 그려 "파일 없음"으로 잘못 안내) | `imagesize`를 `default-features = false`, `png·jpeg·webp·gif`만 켬 (같은 0.15, 새 다운로드 없음) | `check_rejects_other_formats_renamed_to_supported_extension` (BMP 부분이 RED였음. TIFF 머리는 원래도 거절됨) |
+| M6 손으로 고친 data.json의 `fileName`이 `..\`·절대 경로면 images 밖 파일을 지울 수 있음 | 이름 하나(`Normal` 1개)일 때만 경로로 씀. 아니면 "없음" 표시, 파일 삭제 안 함 | `unsafe_file_name_is_missing_and_never_deleted` |
+
+미룬 Minor (사용자가 고르지 않음):
+- M5 표시 실패(디코딩 실패)와 파일 없음이 같은 문구 `⚠ 이미지 파일이 없습니다` — M4로 대부분 사라짐
+- M7 추가가 오래 걸리는 동안 삭제하면 늦게 온 응답이 목록을 옛 값으로 덮을 수 있음 (데이터는 Rust에 정상, 새로고침하면 맞음)
+- M8 `pointercancel`에서도 마지막 좌표로 계산함 (경계가 튈 수 있음)
+- M9 `Layout::is_valid`에 상한 없음 (`1e308` 같은 손 편집 값이면 화면 계산이 NaN)
+
+리뷰어가 판단하지 않은 항목(배율 다른 모니터, 크게 보기 후 메모리, 표기 Ruling 등)은 위 5장·아래 7장에 이미 기록된 내용과 같다. 추가로: 열 사이 1px 테두리를 계산에 넣지 않음(최소 크기 1~2px 오차), 헤더만 맞는 큰 파일도 통째로 복사됨(사용자가 고른 파일) — 둘 다 그대로 둔다.
+
+## 7. 미룬 항목 · 알아 둘 것
 
 - **크게 보기 후 메모리가 내려가지 않음** (4장) — 사용자 결정으로 받아들였다. 신경 쓰이면 오버레이를 닫을 때 이미지 `src`를 비우는 방법 등을 검토.
 - **배율이 다른 모니터**에서의 창 크기·위치는 미검증 (이 PC는 모두 100%).
