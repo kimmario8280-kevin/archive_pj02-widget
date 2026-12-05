@@ -1,7 +1,8 @@
 # 설정 패널 구현 인계 (⚙ · 위치 · 크기 · 맨 앞 단축키)
 
-> 처음 작성: 2026-12-05 (설계·계획 세션) · **갱신: 2026-12-05 15:10 (Task 1~4 구현 세션)**
-> 새 세션은 **이 문서 → CLAUDE.md → [계획](../superpowers/plans/2026-12-05-settings-panel.md) Task 5·6 → 필요하면 [설계](../superpowers/specs/2026-12-05-settings-panel-design.md)** 순서로 읽고, **계획의 Task 5부터** 실행한다. brainstorming·계획·Task 1~4는 끝났으니 다시 하지 않는다.
+> 처음 작성: 2026-12-05 (설계·계획 세션) · 갱신: 2026-12-05 15:10 (Task 1~4 구현 세션) · **마감: 2026-12-05 (Task 5·6, 최종 리뷰, PR #6 병합)**
+>
+> ✅ **이 작업은 끝났다.** PR #6 병합(`fef6dc1`), 사용자 설치본 교체·확인까지 완료. 결과·Ruling·미룬 항목은 [settings-panel-checks.md](settings-panel-checks.md)가 기준이다. 이 문서는 기록용이며, 아래 5장 "환경과 함정"은 다음 작업에서도 유효하다.
 
 ---
 
@@ -10,19 +11,20 @@
 | 항목 | 상태 |
 |------|------|
 | 설계 | ✅ 사용자 승인 — `docs/superpowers/specs/2026-12-05-settings-panel-design.md` |
-| 계획 | ✅ Task 6개 — `docs/superpowers/plans/2026-12-05-settings-panel.md` (사용자 동의 후 실행 중) |
+| 계획 | ✅ Task 6개 — `docs/superpowers/plans/2026-12-05-settings-panel.md` (실행 완료) |
 | Task 1 설정 모델·키 하나 저장 | ✅ `2e36fc2` |
 | Task 2 자리 계산·`apply_window`·`list_monitors` | ✅ `4294525` (dev 시작 위치 확인) |
 | Task 3 전역 단축키·맨 앞 전환 | ✅ `36e8027` (플러그인 다운로드 승인됨, dev 확인) |
 | Task 4 키 녹음 규칙(프론트 순수 함수) | ✅ `3212d8e` |
-| **Task 5 설정 패널 UI + ⚙ 버튼** | ⏭ **다음** |
-| Task 6 실제 점검·메모리·문서 | 대기 |
-| 브랜치 | `settings-panel` (upstream 없음·**push 안 함**). 이 인계서 갱신 커밋까지 포함 |
-| 테스트 | Rust 112 통과, 프론트 48 통과, `tsc` 통과 (Task 4 끝 기준) |
+| Task 5 설정 패널 UI + ⚙ 버튼 | ✅ `2f28067` |
+| Task 6 실제 점검·메모리·문서 | ✅ `bea7240` |
+| 최종 리뷰(Opus) 수정 | ✅ `6189f4a` (녹음 중 포커스 잃음 → 단축키 복구, `get_hotkey_status` async) |
+| 병합 | ✅ PR #6 → `main` (`fef6dc1`) |
+| 테스트 | Rust 112 통과, 프론트 69 통과, `tsc` 통과 (병합 기준) |
 
-**⚠ 일하는 방식:** executing-plans(inline, 세션이 직접 구현). **Task 하나 끝날 때마다 멈추고 사용자 확인.** push·PR은 실행 전에 확인.
+**일하는 방식(이 작업에서 쓴 것):** executing-plans(inline), Task마다 멈추고 사용자 확인, push·PR은 실행 전에 확인.
 
-**진행 기록(ledger):** `.superpowers/sdd/2026-12-05-settings-panel/progress.md` (git 제외, 디스크에 있음). executing-plans 스킬이 이 파일을 읽어 Task 1~4를 완료로 보고 Task 5부터 잇는다. `Ruling:` 줄은 마지막 보고에 모아서 사용자에게 알려야 한다(아래 2장에 요약).
+**진행 기록(ledger):** `.superpowers/sdd/2026-12-05-settings-panel/`는 작업이 끝나 **삭제했다**(사용자 요청). 그 안의 Ruling·점검 결과는 [settings-panel-checks.md](settings-panel-checks.md)에 옮겨 두었다.
 
 ---
 
@@ -39,7 +41,7 @@
 
 ---
 
-## 2. Task 1~4에서 만든 것 (Task 5가 쓰는 인터페이스)
+## 2. Task 1~4에서 만든 것 (Task 5가 쓴 인터페이스)
 
 **Rust**
 - `settings.rs`: `Anchor`(`center|topLeft|topRight|bottomLeft|bottomRight`, 모르는 값 → `Unknown` → sanitize가 center), `WindowSettings.anchor`, `Settings.hotkey: Option<String>`(기본 `"Ctrl+Alt+W"`, `null`=끔), `save_key_to(state, dir, key, &value, what, set)` — 파일을 다시 읽어 최상위 키 하나만 교체. `save_layout_to`는 이것의 얇은 포장. `MIN_WINDOW`는 이제 `pub`.
@@ -52,7 +54,7 @@
 **프론트 (`src/api/settings.ts`)**: `Anchor`, `WindowSettings.anchor`, `Settings.hotkey`, `MonitorView`, `ApplyResult`, `listMonitors()`, `applyWindow(window)`, `HotkeyStatus`, `getHotkeyStatus()`, `setHotkey(hotkey | null)`, `setHotkeyRecording(on)`.
 **프론트 (`src/widget/settings/hotkey.ts`)**: `comboFromEvent(e)` → `{combo}` | `{error}` | `null`, `formatCombo(combo)`.
 
-**계획과 다르게 정한 것 (Ruling — 마지막 보고에 포함할 것)**
+**계획과 다르게 정한 것 (Task 1~4 Ruling — 전체 목록은 checks 6장)**
 1. `window_place`에 `check_size`·`to_save`와 테스트 3개 추가 (구현과 함께 작성, RED 미관찰).
 2. `apply_window`에 `anchor: Unknown`이 오면 center로 적용·저장. 모니터가 하나도 없으면 `Err("모니터를 찾지 못해 옮기지 못했어요")`.
 3. `apply_window`·`set_hotkey`·`set_hotkey_recording`은 `#[tauri::command(async)]` (파일 저장이 메인 스레드를 막지 않게).
@@ -62,7 +64,7 @@
 
 ---
 
-## 3. Task 5 주의점
+## 3. Task 5 주의점 (반영 완료)
 
 - 녹음 시작 → `setHotkeyRecording(true)`, Esc 취소·`setHotkey` 실패·언마운트 → `setHotkeyRecording(false)`. **`setHotkey` 성공 때는 부르지 않는다**(새 키가 이미 등록됨).
 - `setHotkey` 실패는 **reject(문자열)** 로 온다 — 문구를 그대로 표시.
@@ -71,7 +73,7 @@
 - 프론트 테스트는 Vitest **globals 방식**(`test`·`expect`를 import 없이 사용) — 기존 파일과 같게.
 - 오버레이 z-index 90(크게 보기 100보다 아래), ⚙ z-index 20.
 
-## 4. Task 6 주의점
+## 4. Task 6 주의점 (확인 완료 — 실제 키보드 단축키는 사용자 설치본에서 정상)
 
 - **단축키 실제 키보드 재확인:** Task 3 dev 확인은 가상 입력(`keybd_event`)으로 했다. 1회, 다른 창에 포커스가 있을 때 맨 앞으로 안 올라온 적이 있고(시험용 메모장 실행이 오류 난 직후) **재현·원인 규명 못 함**. 실제 키보드로 "다른 앱 클릭 → `Ctrl+Alt+W` 한 번에 맨 앞"을 꼭 본다.
 - `WS_EX_TOPMOST` 플래그는 들쭉날쭉했지만 겹침 순서(위젯 위 창 0개)·포커스는 매번 맞았다. 판정은 겹침 순서로.
@@ -88,13 +90,10 @@
 - 창 상태 측정: `MainWindowHandle`은 숨은 16×16 창을 잡는다 → `EnumWindows`로 제목 `DesktopWidget` 창을 찾아야 한다.
 - Git Bash에서 Windows 경로 역슬래시가 사라짐 → `/` 경로 사용.
 - 서브에이전트 리뷰는 Opus 사용 (Fable은 크레딧 없으면 429).
-- **push할 때 `git push -u origin settings-panel`** (upstream 없음).
+- 원격 브랜치 `settings-panel`은 PR #6 병합 뒤에도 GitHub에 남아 있다(지울지는 사용자 결정).
 
 ---
 
-## 6. 새 세션 시작 문장 (복사해서 사용)
+## 6. 새 세션 시작 문장
 
-```
-docs/notes/settings-panel-handoff.md 를 읽고, 설정 패널 계획(docs/superpowers/plans/2026-12-05-settings-panel.md)을
-Task 5부터 executing-plans(inline)로 이어서 실행해 줘. Task마다 멈추고 확인받아 줘.
-```
+해당 없음 — 이 작업은 끝났다. 다음 작업(예: 4단계 캘린더)은 새 인계서를 따른다.
