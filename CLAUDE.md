@@ -7,7 +7,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - **1단계(기반) 구현 완료** (브랜치 `phase1-foundation`): 빈 3열 위젯, 바탕화면 고정 창, 트레이, 중복 실행 방지, 설정 저장. 섹션 기능(할일 등)은 2단계부터. 실측 결과: [docs/notes/phase1-checks.md](docs/notes/phase1-checks.md)
 - **2단계(로컬 CRUD) 완료 · PR #3 병합** (2026-12-05): 할일(주간 로그·아침 정리), 오늘 잊지 말 것, 즐겨찾기, 프로그램 바로가기. 실측·점검·Ruling·미룬 항목: [docs/notes/phase2-checks.md](docs/notes/phase2-checks.md)
 - **3단계(개인 Rule 이미지 + 큰 창 + 칸 크기 조절) 완료 · PR #4 병합** (2026-12-05 13:38, 병합 커밋 `8230c70`): 규칙 이미지 여러 장 등록·교체·삭제·크게 보기, 지정 모니터 가운데 1536×1000(기본 주 모니터), 칸 경계 끌기·저장. 실측·Ruling·미룬 항목: [docs/notes/phase3-checks.md](docs/notes/phase3-checks.md)
-- **진행 중: 설정 패널(⚙·위치·크기·맨 앞 단축키) — Task 1~4 완료(Rust 설정·자리 계산·창 이동 명령·전역 단축키, 프론트 키 녹음 규칙), 다음 Task 5(패널 UI)** (브랜치 `settings-panel`, push 안 함, 2026-12-05). 이어서 하는 세션은 먼저 [docs/notes/settings-panel-handoff.md](docs/notes/settings-panel-handoff.md)를 읽고 계획 Task 5부터. 색상 변경은 범위 제외.
+- **설정 패널(⚙·위치·크기·맨 앞 단축키) Task 1~6 완료** (브랜치 `settings-panel`, push 안 함, 2026-12-05): 남은 것은 전체 브랜치 최종 리뷰 → push·PR(사용자 확인 후). 실측·Ruling·미룬 항목: [docs/notes/settings-panel-checks.md](docs/notes/settings-panel-checks.md), 인계: [docs/notes/settings-panel-handoff.md](docs/notes/settings-panel-handoff.md). 색상 변경은 범위 제외.
 - ⚠ **E: 드라이브가 24.6GB뿐**: `src-tauri/target/debug`가 빌드마다 커져 "디스크 공간이 부족합니다 (os error 112)"로 빌드가 실패할 수 있다. 빌드 전 여유 확인, 정리는 사용자 확인 후(handoff 5장).
 - ⚠ **Claude 앱 안에서 설치·실행하면 `%APPDATA%`·`%LOCALAPPDATA%`가 `Packages\Claude_pzs8sxrjxfjjc\LocalCache\`로 가상화된다.** 사용자 실제 설치는 사용자가 탐색기에서 설치 파일을 직접 실행하고, 실제 데이터 확인은 UNC(`//localhost/c$/Users/ktgma/AppData/...`)로. 자세히: settings-window-handoff.md 3장
 - 기능 ID(FR-x.x, NFR-x)는 Requirement.md 기준이다. 구현·커밋·논의 시 이 ID로 참조한다.
@@ -16,20 +16,20 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## 명령어
 
-- 개발 실행: `npm run tauri dev` (Vite 1420 포트 + debug exe). 끝낼 때 이 프로젝트의 `desktop-widget.exe`와 Vite `node.exe`가 남지 않았는지 확인 — 남으면 다음 실행이 "Found another Vite dev process"로 실패한다.
+- 개발 실행: `npm run tauri dev` (Vite 1420 포트 + debug exe). 끝낼 때 이 프로젝트의 `desktop-widget.exe`와 Vite `node.exe`가 남지 않았는지 확인 — 남으면 다음 실행이 "Found another Vite dev process"로 실패한다. 프로세스가 없는데도 이 오류가 나면 강제 종료로 남은 잠금 기록 `node_modules/.vite/lock/*.json` 때문(PID 재사용)이니 지우면 된다.
 - 설치 파일 빌드: `npm run tauri build` → `src-tauri/target/release/bundle/nsis/DesktopWidget_0.1.0_x64-setup.exe` (조용히 설치: `/S`, 설치 위치 `%LOCALAPPDATA%\DesktopWidget`)
 - 프론트 테스트: `npm test` / 단일 파일: `npx vitest run src/widget/WidgetLayout.test.tsx`
 - 타입 검사: `npx tsc --noEmit`
 - Rust 테스트: `cargo test --manifest-path src-tauri/Cargo.toml --lib` / 모듈 하나: 끝에 `store::` 처럼 모듈 이름을 붙인다
 - 메모리 실측: `powershell -ExecutionPolicy Bypass -File scripts/measure-memory.ps1` (앱 실행 중일 때)
 
-## 코드 구조 (3단계 + 설정 패널 Task 1~4 기준)
+## 코드 구조 (3단계 + 설정 패널 기준)
 
 - `src-tauri/src/lib.rs` — 빌더: 플러그인(single-instance, opener, dialog), setup(설정 로드 → 자동 실행 정리 → 데이터 열기 → 트레이 → 창 배치 → 스케줄러), 창 포커스 잃으면 다시 바닥으로, 명령 등록(`generate_handler!`).
 - `store.rs` 원자적 JSON 저장(임시 파일 → rename, 깨진 파일은 `.corrupt-<초>`로 보존) / `settings.rs` 설정 모델(camelCase, 빠진 필드는 기본값) / `placement.rs` 기본 위치 계산(순수 함수) / `tray.rs` 트레이·맨 앞↔바닥 전환 / `autostart.rs` 예전 자동 실행 등록 정리 / `startup_log.rs` 시작 기록(`%APPDATA%\com.local.desktopwidget\startup.log`).
 - `data.rs` 4개 섹션 모델 + `DataStore`(Mutex, `update` = 잠금 → 변경 → 원자적 저장, 실패 시 되돌림) / `todos.rs` 할일 명령·문구 정리(`clean_text`)·아침 정리(`cleanup_if_due`) / `todo_log.rs` 주간 로그 파일 쓰기 / `scheduler.rs` 아침 정리 스레드(다음 시각까지, 최대 5분 대기)·`state.json` / `reminders.rs` 잊지 말 것(로그·정리 없음) / `favorites.rs` http(s)만, 열 때 재검사 / `shortcuts.rs` 바로가기, 실행 직전 존재 확인.
 - `rule_images.rs` 규칙 이미지: 원본을 `<app_data_dir>\images\<새 ID>.<소문자 확장자>`로 복사(등록·교체마다 새 이름), 목록은 `data.json`의 `ruleImages`. `imagesize`(png·jpeg·webp·gif 기능만)로 `max(가로,세로) > settings.ruleImageMaxPx`(기본 4000)면 거절, 장수는 `settings.ruleImageMaxCount`(기본 3, 메모리 때문). data.json의 `fileName`은 이름 하나일 때만 경로로 쓴다. 표시는 asset 프로토콜(`convertFileSrc`), scope는 `$APPDATA/images/**`만(`tauri.conf.json`).
-- 설정 패널(진행 중): `settings.rs`의 `Anchor`·`hotkey`·`save_key_to`(최상위 키 하나만 교체 저장, `save_layout_to`도 이것을 씀) / `hotkey_rules.rs` 단축키 문자열 정규화·검사(프론트 `src/widget/settings/hotkey.ts`와 규칙·문구 동일) / `placement.rs` `anchored`·`plan_window`(여백 16) / `window_place.rs` 창 배치·`list_monitors`·`apply_window` / `hotkey.rs` 전역 단축키(`tauri-plugin-global-shortcut`, Rust에서만)·`get_hotkey_status`·`set_hotkey`·`set_hotkey_recording` / `tray.rs` `toggle_front`(맨 앞 상태 `AtomicBool`).
+- 설정 패널: `settings.rs`의 `Anchor`·`hotkey`·`save_key_to`(최상위 키 하나만 교체 저장, `save_layout_to`도 이것을 씀) / `hotkey_rules.rs` 단축키 문자열 정규화·검사(프론트 `src/widget/settings/hotkey.ts`와 규칙·문구 동일) / `placement.rs` `anchored`·`plan_window`(여백 16) / `window_place.rs` 창 배치·`list_monitors`·`apply_window` / `hotkey.rs` 전역 단축키(`tauri-plugin-global-shortcut`, Rust에서만)·`get_hotkey_status`·`set_hotkey`·`set_hotkey_recording` / `tray.rs` `toggle_front`(맨 앞 상태 `AtomicBool`). 프론트 `src/widget/settings/SettingsPanel.tsx`: `WidgetLayout`의 ⚙(`.widget-gear`, z-index 20)로 여는 오버레이(`.settings-overlay`, z-index 90 — 크게 보기 100보다 아래). 열 때마다 `get_settings`·`list_monitors`·`get_hotkey_status`를 다시 부르고, 녹음 시작 `setHotkeyRecording(true)`, 취소·실패·언마운트 때 `false`(성공 때는 부르지 않음).
 - `settings.rs`의 `window`(monitor·anchor·width·height)와 `layout`(columns 3개, rows 3×2 비율), `save_layout` 명령(경계를 놓을 때, 값이 바뀌었을 때만 1회 — 파일을 다시 읽어 `layout` 칸만 바꾸고, 읽지 못하면 저장 거절). `placement.rs`의 `pick_monitor`(이름 → 주 모니터 → 첫 번째)·`plan_window`로 `window_place::place`가 배치하고, `lib.rs` `place_and_show`가 시작 시 이를 부른다. 모니터를 못 찾으면 `startup.log`에 연결된 모니터 이름을 남긴다.
 - 실행 명령은 **ID만** 받는다(`open_favorite(id)`, `launch_shortcut(id)`): 경로·URL은 Rust가 저장소에서 꺼낸다. capability는 `core:default`, `dialog:allow-open`뿐(opener는 Rust에서 직접 호출). 프론트는 이미지 경로를 표시만 한다.
 - 데이터 폴더: `%APPDATA%\com.local.desktopwidget\` (settings.json, data.json, state.json, startup.log, images\). 할일 로그 기본 폴더: `%USERPROFILE%\DesktopWidget\logs\` (`settings.logDir`로 변경). WebView2 데이터는 `%LOCALAPPDATA%\com.local.desktopwidget\`.
