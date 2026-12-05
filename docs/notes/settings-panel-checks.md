@@ -15,7 +15,7 @@
 | 종류 | 명령 | 결과 |
 |------|------|------|
 | Rust | `cargo test --manifest-path src-tauri/Cargo.toml --lib` | **112개 통과** (3단계 94개) |
-| 프론트 | `npm test` | **67개 통과** (파일 9개, 3단계 42개) |
+| 프론트 | `npm test` | **69개 통과** (파일 9개, 3단계 42개, 최종 리뷰 수정 전 67개) |
 | 타입 | `npx tsc --noEmit` | 오류 없음 |
 | 빌드 | `npm run tauri build` | 성공, 경고 0, 설치 파일 1.73MB |
 
@@ -66,7 +66,7 @@
 | 2 | 실제 키보드: 다른 앱 클릭 → `Ctrl+Alt+W` 한 번에 맨 앞 (Task 3 가상 입력 때 1회 안 올라온 적 있음) | ✅ 사용자 확인 "확인 끝났어요" (문제 보고 없음 — 세부 관찰은 기록 없음) |
 | 3 | 실제 폴더 저장 확인 (UNC `//localhost/c$/Users/ktgma/AppData/Roaming/com.local.desktopwidget/settings.json`) | ✅ `window: { monitor: "\\.\DISPLAY2", anchor: "topRight", width: 1536, height: 1000 }`, `hotkey: "Ctrl+Alt+W"`, `logDir: null` (18:34 저장). 창 실측 (1888,16) 1536×1000 = 3440−16−1536 ✔ |
 
-## 6. Ruling · 미룬 항목 · 알아 둘 것
+## 6. Ruling · 미룬 항목
 
 **Ruling (계획과 다르게 하거나 계획에 없던 판단)**
 1. (Task 2) `window_place`에 `check_size`·`to_save`와 테스트 3개 추가 — 구현과 함께 작성(RED 미관찰).
@@ -84,5 +84,20 @@
 - 배율이 다른 모니터에서 이동·크기: **미검증** (배율 변경은 시스템 설정이라 하지 않았다).
 - 모니터를 꽉 채우게 줄일 때는 여백 16 없이 (작업 영역 왼쪽 위, 크기 = 작업 영역)으로 놓인다 — 의도대로인지 사용자 확인 필요하면 확인.
 
-**알아 둘 것**
+## 7. 최종 리뷰 (전체 브랜치, Opus)
+
+판정: "고치면 병합 가능". Critical 0, Important 1, Minor 5.
+
+**고친 것**
+- (Important) 녹음 중 위젯이 포커스를 잃으면(다른 앱 클릭·Win 키) 위젯은 바닥으로 내려가고 전역 단축키는 풀린 채 남음 → 창 `blur` 때 녹음 끝 + `setHotkeyRecording(false)`. 테스트 `losing_focus_while_recording_cancels_and_resumes_hotkey` RED→GREEN.
+- (Minor → Important로 올림) `get_hotkey_status`가 sync(메인 스레드) 명령이라, async 명령이 hotkey 잠금을 쥔 채 플러그인의 메인 스레드 작업을 기다리는 순간 겹치면 앱이 멈춤(교착) → `#[tauri::command(async)]`. 일어나면 강제 종료뿐이라 영향 기준으로 올림. Tauri 실행 환경 없이는 재현 테스트를 만들 수 없어 코드 근거(플러그인 2.4.1 `register`가 `run_on_main_thread` 후 `recv`)로 판단.
+
+**미룬 것 (Minor)**
+- 배율이 다른 모니터로 옮길 때 `WM_DPICHANGED`로 오른쪽·아래 자리가 수 px 어긋날 수 있음 (미검증, 대비책: `set_size` 뒤 `set_position` 한 번 더).
+- 소수 배율(125%·150%)에서 모니터 목록·줄인 크기가 소수로 보임 → `floor`해서 보내기.
+- `Alt+F4`·`Ctrl+W` 같은 공용 단축키도 녹음되면 모든 앱에서 빼앗음 — 거절 목록을 넓힐지는 사용자 결정.
+- 녹음 시작 직후(ms 단위) 바로 닫으면 `true`/`false` 명령 순서가 뒤바뀔 수 있음.
+
+## 8. 알아 둘 것
+
 - dev를 강제 종료하면 `node_modules/.vite/lock/*.json`이 남아 다음 `npm run tauri dev`가 "Found another Vite dev process (PID …)"로 실패한다. 그 PID를 다른 프로세스(svchost 등)가 재사용하면 Vite가 살아 있다고 오판한다. 이 프로젝트 Vite가 없는 것을 확인하고 잠금 파일을 지우면 된다.

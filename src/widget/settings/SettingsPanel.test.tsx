@@ -208,6 +208,23 @@ test("unmount_while_recording_resumes_hotkey", async () => {
   expect(invoke).toHaveBeenCalledWith("set_hotkey_recording", { on: false });
 });
 
+test("losing_focus_while_recording_cancels_and_resumes_hotkey", async () => {
+  setup();
+  await open();
+  await userEvent.click(screen.getByRole("button", { name: "바꾸기" }));
+  fireEvent.blur(window); // 다른 앱 클릭 → 위젯이 바닥으로 내려감
+  expect(invoke).toHaveBeenCalledWith("set_hotkey_recording", { on: false });
+  expect(screen.queryByText("새 키를 누르세요 (Esc 취소)")).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "바꾸기" })).toBeInTheDocument();
+});
+
+test("losing_focus_when_not_recording_does_nothing", async () => {
+  setup();
+  await open();
+  fireEvent.blur(window);
+  expect(calls("set_hotkey_recording")).toHaveLength(0);
+});
+
 test("escape_closes_when_not_recording", async () => {
   setup();
   const { onClose } = await open();

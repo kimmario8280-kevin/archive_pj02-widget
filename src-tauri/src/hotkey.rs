@@ -81,7 +81,10 @@ pub fn init(app: &AppHandle, data_dir: &Path) {
     *app.state::<HotkeyState>().0.lock().expect("hotkey lock poisoned") = status;
 }
 
-#[tauri::command]
+/// async 필수: sync 명령은 메인 스레드에서 돈다. `set_hotkey` 등은 이 잠금을 쥔 채
+/// 플러그인 `register`/`unregister`(내부에서 메인 스레드 작업을 기다림)를 부르므로,
+/// 메인 스레드가 이 잠금을 기다리면 서로 기다려 앱이 멈춘다. 이 잠금을 잡는 명령은 모두 async로.
+#[tauri::command(async)]
 pub fn get_hotkey_status(state: tauri::State<HotkeyState>) -> HotkeyStatus {
     state.0.lock().expect("hotkey lock poisoned").clone()
 }

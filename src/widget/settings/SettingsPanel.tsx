@@ -124,8 +124,20 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
           resume(); // 새 키 등록 실패 → 옛 키로 되돌림
         });
     }
+    // 녹음 중에 포커스를 잃으면(다른 앱 클릭·Win 키 등) 위젯이 바닥으로 내려가 Esc를 누를 수 없다
+    // → 녹음을 끝내고 원래 단축키를 다시 등록한다 (안 그러면 단축키가 꺼진 채 남음).
+    function onBlur() {
+      if (!recordingRef.current) return;
+      stopRecording();
+      setHotkeyMsg(null);
+      resume();
+    }
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("blur", onBlur);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("blur", onBlur);
+    };
   }, []);
 
   function startRecording() {
