@@ -125,3 +125,16 @@
   color: rgba(255, 255, 255, 0.45);
   font-size: 11px;
 }
+
+/* 캘린더 묶음 (4단계) */
+.settings-url {
+  flex: 1;
+  min-width: 0;
+  margin-bottom: 0;
+}
+
+.settings-time {
+  width: 64px;
+  margin-bottom: 0;
+  text-align: center;
+}
