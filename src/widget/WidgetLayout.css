@@ -64,3 +64,24 @@
 .split:hover {
   background: rgba(255, 255, 255, 0.15);
 }
+
+/* 설정 패널 여는 버튼 (오른쪽 위) */
+.widget-gear {
+  position: absolute;
+  top: 8px;
+  right: 10px;
+  z-index: 20;
+  padding: 0 4px;
+  border: none;
+  border-radius: 6px;
+  color: rgba(255, 255, 255, 0.55);
+  background: none;
+  font-size: 16px;
+  line-height: 1.2;
+  cursor: pointer;
+}
+
+.widget-gear:hover {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.12);
+}

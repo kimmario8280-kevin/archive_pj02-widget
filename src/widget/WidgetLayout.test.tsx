@@ -16,6 +16,13 @@ beforeEach(() =>
     get_shortcuts: [],
     get_rule_images: [],
     save_layout: null,
+    // 설정 패널(⚙)이 열릴 때 부르는 명령들
+    get_settings: {
+      window: { monitor: null, anchor: "center", width: 1536, height: 1000 },
+      hotkey: "Ctrl+Alt+W",
+    },
+    list_monitors: [{ name: "\\\\.\\DISPLAY1", primary: true, width: 1920, height: 1032 }],
+    get_hotkey_status: { hotkey: "Ctrl+Alt+W", registered: true, error: null },
   }),
 );
 afterEach(() => vi.restoreAllMocks());
@@ -96,6 +103,16 @@ test("열 안 위·아래 경계를 끌면 그 열의 rows만 바뀐다", () => 
   expect(saved.rows[1][0]).toBeCloseTo(1.2, 10); // 1000px 중 100px → 비율 2 중 0.2
   expect(saved.rows[0]).toEqual([1, 1]);
   expect(saved.rows[2]).toEqual([1, 1]);
+});
+
+test("gear_opens_and_closes_panel", async () => {
+  render(<WidgetLayout opacity={0.85} layout={DEFAULT_LAYOUT} />);
+  expect(screen.queryByRole("heading", { name: "설정" })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "설정" }));
+  expect(await screen.findByRole("heading", { name: "설정" })).toBeInTheDocument();
+  await screen.findByRole("combobox", { name: "모니터" });
+  fireEvent.click(screen.getByRole("button", { name: "닫기" }));
+  expect(screen.queryByRole("heading", { name: "설정" })).not.toBeInTheDocument();
 });
 
 test("누르기만 하고 움직이지 않으면 저장하지 않는다", () => {
