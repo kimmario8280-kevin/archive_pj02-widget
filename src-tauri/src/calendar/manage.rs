@@ -7,6 +7,14 @@ use crate::data::{new_id, not_found};
 use crate::secrets::UrlStore;
 use crate::settings::{CalendarEntry, SettingsState, save_key_to};
 use std::path::Path;
+use std::sync::{Mutex, MutexGuard};
+
+/// 목록을 읽기 → 고치기 → 저장하는 동안 잠근다. 겹치면 한쪽 변경이 사라진다.
+static LIST_LOCK: Mutex<()> = Mutex::new(());
+
+fn lock_list() -> MutexGuard<'static, ()> {
+    LIST_LOCK.lock().unwrap_or_else(|e| e.into_inner())
+}
 
 /// 주소가 하나뿐이던 때의 캘린더에 붙이는 이름.
 const LEGACY_NAME: &str = "캘린더 1";
@@ -50,6 +58,7 @@ pub fn add(state: &SettingsState, dir: &Path, store: &dyn UrlStore, name: &str, 
     let name = clean_name(name)?;
     let url = url.trim();
     validate_ics_url(url)?;
+    let _lock = lock_list();
     let list = entries(state);
     check_room(&list)?;
     if is_registered(store, &list, url) {
@@ -60,6 +69,7 @@ pub fn add(state: &SettingsState, dir: &Path, store: &dyn UrlStore, name: &str, 
 
 pub fn rename(state: &SettingsState, dir: &Path, id: &str, name: &str) -> Result<(), String> {
     let name = clean_name(name)?;
+    let _lock = lock_list();
     let mut list = entries(state);
     list.iter_mut().find(|c| c.id == id).ok_or_else(not_found)?.name = name;
     save_list(state, dir, &list)
@@ -67,8 +77,15 @@ pub fn rename(state: &SettingsState, dir: &Path, id: &str, name: &str) -> Result
 
 /// 주소를 **먼저** 지운다: 못 지우면 목록에 남겨 "지워졌다"고 보이지 않게 한다.
 pub fn remove(state: &SettingsState, dir: &Path, store: &dyn UrlStore, id: &str) -> Result<(), String> {
+    let _lock = lock_list();
     let mut list = entries(state);
     let at = list.iter().position(|c| c.id == id).ok_or_else(not_found)?;
+    // 이전 때 못 지운 예전 항목이 같은 주소면 함께 지운다: 남으면 다음 실행에 "캘린더 1"로 되살아난다.
+    if let (Ok(Some(url)), Ok(Some(old))) = (store.get(id), store.legacy_get()) {
+        if url == old {
+            store.legacy_delete().map_err(|k| k.code())?;
+        }
+    }
     store.delete(id).map_err(|k| k.code())?;
     list.remove(at);
     save_list(state, dir, &list)
@@ -77,6 +94,7 @@ pub fn remove(state: &SettingsState, dir: &Path, store: &dyn UrlStore, id: &str)
 /// 앱 시작 때 한 번: 예전 `ics-url` 항목을 "캘린더 1"로 옮긴다. 중간에 실패하면 예전 항목을 남겨
 /// 다음 실행에 다시 시도한다. 돌려준 줄은 startup.log용(주소 없음).
 pub fn migrate_legacy(state: &SettingsState, dir: &Path, store: &dyn UrlStore) -> Vec<String> {
+    let _lock = lock_list();
     let url = match store.legacy_get() {
         Ok(Some(url)) => url,
         Ok(None) => return Vec::new(),
@@ -231,6 +249,66 @@ mod tests {
         store.fail_delete.set(true);
         assert_eq!(remove(&state, dir.path(), &store, &a), Err("keyring".into()));
         assert_eq!(list(&state).len(), 1);
+    }
+
+    /// `set`이 느린 저장소: 추가가 진행 중인 틈에 다른 변경을 끼워 넣는다.
+    struct Slow {
+        entered: Mutex<std::sync::mpsc::Sender<()>>,
+    }
+
+    impl UrlStore for Slow {
+        fn get(&self, _: &str) -> Result<Option<String>, FailKind> {
+            Ok(None)
+        }
+        fn set(&self, _: &str, _: &str) -> Result<(), FailKind> {
+            self.entered.lock().unwrap().send(()).unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            Ok(())
+        }
+        fn delete(&self, _: &str) -> Result<(), FailKind> {
+            Ok(())
+        }
+        fn legacy_get(&self) -> Result<Option<String>, FailKind> {
+            Ok(None)
+        }
+        fn legacy_delete(&self) -> Result<(), FailKind> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn rename_during_add_keeps_both_changes() {
+        let (dir, state, store) = setup();
+        let a = add(&state, dir.path(), &store, "개인", A).unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let slow = Slow { entered: Mutex::new(tx) };
+        std::thread::scope(|sc| {
+            sc.spawn(|| add(&state, dir.path(), &slow, "업무", B).unwrap());
+            rx.recv().unwrap(); // 추가가 목록을 읽고 주소를 저장하는 중
+            rename(&state, dir.path(), &a, "가족").unwrap();
+        });
+        assert_eq!(list(&state), [("가족".to_string(), 0), ("업무".to_string(), 1)]);
+    }
+
+    #[test]
+    fn removed_migrated_calendar_does_not_come_back() {
+        let (dir, state, store) = setup();
+        // 이전은 됐지만 예전 항목 삭제만 실패해 남아 있는 상태
+        let a = add(&state, dir.path(), &store, "캘린더 1", A).unwrap();
+        *store.legacy.borrow_mut() = Some(A.into());
+        remove(&state, dir.path(), &store, &a).unwrap();
+        assert_eq!(*store.legacy.borrow(), None);
+        migrate_legacy(&state, dir.path(), &store);
+        assert!(list(&state).is_empty());
+    }
+
+    #[test]
+    fn remove_keeps_a_different_legacy_url() {
+        let (dir, state, store) = setup();
+        let a = add(&state, dir.path(), &store, "개인", A).unwrap();
+        *store.legacy.borrow_mut() = Some(B.into());
+        remove(&state, dir.path(), &store, &a).unwrap();
+        assert_eq!(store.legacy.borrow().as_deref(), Some(B));
     }
 
     #[test]

@@ -125,7 +125,7 @@ export function CalendarSettings() {
                         autoFocus
                         value={editing.name}
                         onChange={(e) => setEditing({ id: c.id, name: e.target.value })}
-                        onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && rename()}
+                        onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && !busy && rename()}
                       />
                       <button className="section-button" onClick={rename} disabled={busy}>
                         저장

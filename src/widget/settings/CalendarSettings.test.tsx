@@ -87,6 +87,19 @@ test("rename_sends_id_and_name", async () => {
   expect(screen.queryByLabelText("새 이름")).toBeNull();
 });
 
+test("rename_enter_twice_sends_once", async () => {
+  setup({ get_calendar_status: TWO });
+  const base = vi.mocked(invoke).getMockImplementation()!;
+  let finish!: (s: CalendarStatus) => void;
+  vi.mocked(invoke).mockImplementation((cmd: string, args?: unknown) =>
+    cmd === "rename_calendar" ? new Promise((r) => (finish = r as typeof finish)) : base(cmd, args as never),
+  );
+  await userEvent.click(await screen.findByRole("button", { name: "개인 이름 바꾸기" }));
+  await userEvent.type(screen.getByLabelText("새 이름"), "{Enter}{Enter}");
+  expect(vi.mocked(invoke).mock.calls.filter(([cmd]) => cmd === "rename_calendar")).toHaveLength(1);
+  await act(async () => finish(TWO));
+});
+
 test("rename_cancel_sends_nothing", async () => {
   setup({ get_calendar_status: TWO });
   await userEvent.click(await screen.findByRole("button", { name: "개인 이름 바꾸기" }));

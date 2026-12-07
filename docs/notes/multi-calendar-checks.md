@@ -6,9 +6,9 @@
 
 | 항목 | 결과 |
 |------|------|
-| `cargo test --lib` | 224 통과 |
+| `cargo test --lib` | 227 통과 |
 | `cargo build` | 경고 0 |
-| `npm test` | 104 통과 |
+| `npm test` | 105 통과 |
 | `npx tsc --noEmit` | 오류 없음 |
 
 ## 2. 개발 버전 확인
@@ -39,15 +39,22 @@
 
 Fable 5.2는 사용 크레딧이 필요해 실행되지 않아 Opus로 검토했다. Critical·Important **0건**, "병합 가능". 점검 항목 5개, NFR-3, v0.1.1에서 올리는 경로 통과(코드·테스트 기준).
 
+### 고친 항목 (실패하는 테스트로 재현한 뒤 수정)
+
+| # | 내용 | 수정 · 테스트 |
+|---|------|---------------|
+| M1 | 이름 변경이 추가·삭제와 겹치면 한쪽 변경이 사라짐 | `manage.rs`의 `LIST_LOCK` · `rename_during_add_keeps_both_changes` |
+| M2 | 이전 때 못 지운 예전 항목 때문에 지운 "캘린더 1"이 되살아남 | `remove`가 같은 주소의 예전 항목도 지움(실패하면 삭제 거절) · `removed_migrated_calendar_does_not_come_back`, `remove_keeps_a_different_legacy_url` |
+| M5 | 이름 칸 Enter 연타로 저장이 두 번 | `busy`면 무시 · `rename_enter_twice_sends_once` |
+
+위 수정은 자동 검사만 했고, 앱을 다시 띄워 보지는 않았다. 추가 검토도 하지 않았다.
+
 ### 미룬 항목 (Minor)
 
 | # | 내용 | 생기는 조건 |
 |---|------|-------------|
-| M1 | `rename_calendar`가 `refreshing` 잠금을 잡지 않아, 추가·삭제와 겹치면 한쪽 변경이 사라질 수 있음 (`calendar/mod.rs`, `manage.rs`) | 추가·삭제가 갱신을 기다리는 동안 ⚙를 닫았다 열고 이름 변경, 겹치는 구간은 몇 ms |
-| M2 | 이전 뒤 예전 항목 삭제가 실패한 채 "캘린더 1"을 지워 목록이 비면, 다음 실행에 다시 생김 (`manage.rs`) | 자격 증명 관리자 삭제 오류 |
 | M3 | 손으로 고친 목록에서 버려진 항목의 주소가 자격 증명 관리자에 남음 (`list.rs`) | settings.json 직접 편집 |
 | M4 | 중복 색·긴 이름은 고치지 않음. `color`가 `u8` 밖이면 설정 파일 전체를 손상으로 보고 기본값 (`list.rs`) | settings.json 직접 편집 |
-| M5 | 이름 칸 Enter 저장이 `busy`를 보지 않음 (`CalendarSettings.tsx`) | Enter 연타, 결과는 같음 |
 
 ### 검토자가 판단을 미룬 것 → 그대로 둠
 
