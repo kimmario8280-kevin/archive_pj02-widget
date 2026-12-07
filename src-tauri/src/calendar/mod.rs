@@ -10,13 +10,14 @@ pub mod parse;
 pub mod refresh;
 pub mod view;
 
-use crate::scheduler::{self, load_state, state_path, update_state};
-use crate::secrets;
+use crate::scheduler::{self, load_state, state_path};
+use crate::secrets::{Keyring, UrlStore};
+use crate::settings::{CalendarEntry, SettingsState};
 use crate::startup_log;
 use chrono::{Local, NaiveDateTime};
-use refresh::{Outcome, refresh_core};
+use refresh::{Outcome, Target, refresh_all};
 use serde::Serialize;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, TryLockError};
 use tauri::{AppHandle, Emitter, Manager};
 use view::CalendarView;
@@ -29,15 +30,43 @@ pub struct CalendarState {
     refreshing: Mutex<()>,
 }
 
-/// ⚙·오늘일정 칸이 보는 상태. 주소 자체는 없다(`has_url`만).
+/// 캘린더 하나의 갱신 기록. 주소는 없다.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct CalendarItem {
+    pub id: String,
+    pub name: String,
+    pub color: u8,
+    pub last_attempt: Option<NaiveDateTime>,
+    pub last_success: Option<NaiveDateTime>,
+    pub last_error: Option<String>,
+}
+
+/// ⚙·오늘일정 칸이 보는 상태. `last_success`는 캘린더 중 가장 늦은 성공, `calendars`는 설정의 목록 순서.
 #[derive(Serialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct CalendarStatus {
-    pub has_url: bool,
     pub refreshing: bool,
     pub last_success: Option<NaiveDateTime>,
-    pub last_attempt: Option<NaiveDateTime>,
-    pub last_error: Option<String>,
+    pub calendars: Vec<CalendarItem>,
+}
+
+fn status_of(cache: &cache::CalendarCache, list: &[CalendarEntry], refreshing: bool) -> CalendarStatus {
+    let calendars: Vec<CalendarItem> = list
+        .iter()
+        .map(|c| {
+            let d = cache.calendars.get(&c.id);
+            CalendarItem {
+                id: c.id.clone(),
+                name: c.name.clone(),
+                color: c.color,
+                last_attempt: d.and_then(|d| d.last_attempt),
+                last_success: d.and_then(|d| d.last_success),
+                last_error: d.and_then(|d| d.last_error.clone()),
+            }
+        })
+        .collect();
+    CalendarStatus { refreshing, last_success: calendars.iter().filter_map(|c| c.last_success).max(), calendars }
 }
 
 /// 이미 갱신 중이면 `f`를 부르지 않고 None.
@@ -54,46 +83,35 @@ fn data_dir(app: &AppHandle) -> Result<PathBuf, String> {
     app.path().app_data_dir().map_err(|_| "io".to_string())
 }
 
-/// 지금 갱신한다(스케줄러·↻·주소 저장이 부름). 이미 갱신 중이면 건너뛰고 None.
+fn calendar_list(app: &AppHandle) -> Vec<CalendarEntry> {
+    app.state::<SettingsState>().0.lock().unwrap_or_else(|e| e.into_inner()).calendars.clone()
+}
+
+fn notify(app: &AppHandle, dir: &Path) {
+    if let Err(e) = app.emit(UPDATED_EVENT, ()) {
+        startup_log::problem(dir, &format!("{UPDATED_EVENT} 알림 실패: {e}"));
+    }
+}
+
+/// 지금 갱신한다(스케줄러·↻·캘린더 추가가 부름). 이미 갱신 중이면 건너뛰고 None.
 /// 끝나면 화면에 `calendar-updated`를 보낸다. 다운로드가 있으니 메인 스레드에서 부르지 않는다.
 pub fn run_refresh(app: &AppHandle) -> Option<Outcome> {
     let dir = data_dir(app).ok()?;
     let state = app.state::<CalendarState>();
-    let out = try_refresh(&state, || match secrets::get_ics_url() {
-        Ok(url) => refresh_core(&dir, url.as_deref(), Local::now(), fetch::download, &Local),
-        // 자격 증명 관리자를 읽지 못함: 같은 기록 경로로 `keyring` 실패를 남긴다(주소 없이).
-        Err(k) => refresh_core(&dir, Some(""), Local::now(), move |_| Err(k), &Local),
+    let out = try_refresh(&state, || {
+        // 목록은 잠금 안에서 읽는다 — 방금 삭제한 캘린더를 다시 받지 않게.
+        let targets: Vec<Target> =
+            calendar_list(app).into_iter().map(|c| (c.id.clone(), Keyring.get(&c.id))).collect();
+        refresh_all(&dir, &targets, Local::now(), fetch::download, &Local)
     })?;
-    if let Err(e) = app.emit(UPDATED_EVENT, ()) {
-        startup_log::problem(&dir, &format!("{UPDATED_EVENT} 알림 실패: {e}"));
-    }
+    notify(app, &dir);
     Some(out)
 }
 
 fn status(app: &AppHandle) -> Result<CalendarStatus, String> {
     let dir = data_dir(app)?;
-    let s = load_state(&state_path(&dir));
-    let url = secrets::get_ics_url();
     let refreshing = matches!(app.state::<CalendarState>().refreshing.try_lock(), Err(TryLockError::WouldBlock));
-    Ok(CalendarStatus {
-        has_url: matches!(url, Ok(Some(_))),
-        refreshing,
-        last_success: s.last_calendar_success,
-        last_attempt: s.last_calendar_attempt,
-        // 자격 증명 관리자를 지금 읽지 못하면 그것을 먼저 알린다.
-        last_error: url.err().map(|k| k.code()).or(s.last_calendar_error),
-    })
-}
-
-/// 주소를 바꾸거나 지울 때: 예전 캘린더의 캐시·기록을 지운다.
-fn forget_calendar(dir: &std::path::Path) -> Result<(), String> {
-    cache::delete_cache(&cache::cache_path(dir)).map_err(|_| "io".to_string())?;
-    let ((), saved) = update_state(&state_path(dir), |s| {
-        s.last_calendar_attempt = None;
-        s.last_calendar_success = None;
-        s.last_calendar_error = None;
-    });
-    saved.map_err(|_| "io".to_string())
+    Ok(status_of(&cache::load_cache(&cache::cache_path(&dir)), &calendar_list(app), refreshing))
 }
 
 async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
@@ -103,7 +121,11 @@ async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T, String> + Sen
 #[tauri::command]
 pub async fn get_calendar_view(app: AppHandle) -> Result<CalendarView, String> {
     let dir = data_dir(&app)?;
-    blocking(move || Ok(view::build_view(&cache::load_cache(&cache::cache_path(&dir)), Local::now()))).await
+    blocking(move || {
+        let cache = cache::load_cache(&cache::cache_path(&dir));
+        Ok(view::build_view(&cache, &calendar_list(&app), Local::now()))
+    })
+    .await
 }
 
 #[tauri::command]
@@ -121,27 +143,17 @@ pub async fn refresh_calendar(app: AppHandle) -> Result<CalendarStatus, String> 
     .await
 }
 
-/// 새 주소 저장(`save`) → 성공하면 옛 캐시·기록을 **항상** 지운다(설계: 새 주소가 실패해도
-/// 다른 캘린더의 옛 일정이 보이지 않게). 예전 주소를 읽을 수 있었는지와 상관없다.
-/// 저장이 실패하면 아무것도 지우지 않는다(옛 주소·옛 캐시가 그대로 짝을 이룸).
-fn replace_url(dir: &std::path::Path, save: impl FnOnce() -> Result<(), fetch::FailKind>) -> Result<(), String> {
-    save().map_err(|k| k.code())?;
-    forget_calendar(dir)
-}
-
-/// 주소 저장: 검사 → 저장 → 옛 캐시·기록 삭제 → 바로 갱신.
-/// 오류는 고정 문구(`fetch::URL_RULE`) 또는 종류 코드뿐 — 입력한 주소를 되풀이하지 않는다.
+/// 캘린더 추가: 검사·저장 → 바로 갱신.
+/// 오류는 고정 문구 또는 종류 코드뿐 — 입력한 주소를 되풀이하지 않는다.
 #[tauri::command]
-pub async fn set_ics_url(app: AppHandle, url: String) -> Result<CalendarStatus, String> {
+pub async fn add_calendar(app: AppHandle, name: String, url: String) -> Result<CalendarStatus, String> {
     blocking(move || {
-        let url = url.trim().to_string();
-        fetch::validate_ics_url(&url)?;
         let dir = data_dir(&app)?;
         {
-            // 진행 중인 갱신(예전 주소)이 끝난 뒤 바꾼다 — 예전 캘린더가 새 캐시를 덮지 않게.
+            // 진행 중인 갱신이 끝난 뒤 바꾼다.
             let state = app.state::<CalendarState>();
             let _g = state.refreshing.lock().unwrap_or_else(|e| e.into_inner());
-            replace_url(&dir, || secrets::set_ics_url(&url))?;
+            manage::add(&app.state::<SettingsState>(), &dir, &Keyring, &name, &url)?;
         }
         run_refresh(&app);
         status(&app)
@@ -149,20 +161,38 @@ pub async fn set_ics_url(app: AppHandle, url: String) -> Result<CalendarStatus, 
     .await
 }
 
-/// 주소 지우기: 자격 증명·캐시·기록 삭제 후 화면 갱신.
+/// 이름만 바꾼다(다운로드 없음).
 #[tauri::command]
-pub async fn clear_ics_url(app: AppHandle) -> Result<CalendarStatus, String> {
+pub async fn rename_calendar(app: AppHandle, id: String, name: String) -> Result<CalendarStatus, String> {
+    blocking(move || {
+        let dir = data_dir(&app)?;
+        manage::rename(&app.state::<SettingsState>(), &dir, &id, &name)?;
+        notify(&app, &dir);
+        status(&app)
+    })
+    .await
+}
+
+/// 삭제: 주소·목록·그 캘린더의 캐시를 지운다.
+#[tauri::command]
+pub async fn remove_calendar(app: AppHandle, id: String) -> Result<CalendarStatus, String> {
     blocking(move || {
         let dir = data_dir(&app)?;
         {
+            // 진행 중인 갱신이 지운 캘린더를 캐시에 다시 쓰지 않게 잠금 안에서 한다.
             let state = app.state::<CalendarState>();
             let _g = state.refreshing.lock().unwrap_or_else(|e| e.into_inner());
-            secrets::clear_ics_url().map_err(|k| k.code())?;
-            forget_calendar(&dir)?;
+            manage::remove(&app.state::<SettingsState>(), &dir, &Keyring, &id)?;
+            let path = cache::cache_path(&dir);
+            let mut c = cache::load_cache(&path);
+            // 캐시 저장이 실패해도 삭제는 끝났다: 목록에 없으면 보이지 않고 다음 갱신이 치운다.
+            if c.calendars.remove(&id).is_some() {
+                if let Err(e) = cache::save_cache(&path, &c) {
+                    startup_log::problem(&dir, &format!("캘린더 캐시를 저장하지 못했습니다: {e}"));
+                }
+            }
         }
-        if let Err(e) = app.emit(UPDATED_EVENT, ()) {
-            startup_log::problem(&dir, &format!("{UPDATED_EVENT} 알림 실패: {e}"));
-        }
+        notify(&app, &dir);
         status(&app)
     })
     .await
@@ -273,39 +303,27 @@ mod tests {
         assert_eq!(tick_action(false, Some(at(14, 0, 0)), None, day(14), at(14, 0, 5), &times()), Tick::Nothing);
     }
 
-    fn old_calendar(dir: &std::path::Path) {
-        cache::save_cache(&cache::cache_path(dir), &cache::CalendarCache::default()).unwrap();
-        let ((), r) = update_state(&state_path(dir), |s| {
-            s.last_calendar_success = Some(at(9, 8, 0));
-            s.last_calendar_error = Some("network".into());
+    #[test]
+    fn status_takes_latest_success_and_keeps_list_order() {
+        let entry = |id: &str, color| CalendarEntry { id: id.into(), name: format!("이름{id}"), color };
+        let mut c = cache::CalendarCache::default();
+        c.calendars.insert("a".into(), cache::CalendarData { last_success: Some(at(9, 8, 0)), ..Default::default() });
+        c.calendars.insert("b".into(), cache::CalendarData {
+            last_success: Some(at(9, 12, 0)),
+            last_attempt: Some(at(9, 13, 0)),
+            last_error: Some("network".into()),
+            ..Default::default()
         });
-        r.unwrap();
-    }
-
-    /// 최종 리뷰 M-1·M-2(→Important): 예전 주소를 읽지 못했어도 옛 캐시는 지운다, 그리고 저장이 먼저.
-    #[test]
-    fn replace_url_forgets_old_calendar_after_saving() {
-        let dir = tempfile::tempdir().unwrap();
-        old_calendar(dir.path());
-        replace_url(dir.path(), || Ok(())).unwrap();
-        assert!(!cache::cache_path(dir.path()).exists());
-        let s = load_state(&state_path(dir.path()));
-        assert_eq!((s.last_calendar_success, s.last_calendar_error), (None, None));
-    }
-
-    #[test]
-    fn replace_url_keeps_old_calendar_when_save_fails() {
-        let dir = tempfile::tempdir().unwrap();
-        old_calendar(dir.path());
-        assert_eq!(replace_url(dir.path(), || Err(fetch::FailKind::Keyring)), Err("keyring".to_string()));
-        assert!(cache::cache_path(dir.path()).exists(), "주소를 못 바꿨으면 옛 캐시도 그대로");
-    }
-
-    #[test]
-    fn status_serializes_camel_case() {
-        let s = CalendarStatus { has_url: true, refreshing: false, last_success: None, last_attempt: None, last_error: None };
+        c.calendars.insert("gone".into(), cache::CalendarData { last_success: Some(at(9, 23, 0)), ..Default::default() });
+        let s = status_of(&c, &[entry("b", 1), entry("a", 0), entry("new", 2)], true);
+        assert!(s.refreshing);
+        assert_eq!(s.last_success, Some(at(9, 12, 0)), "목록에 있는 것 중 가장 늦은 성공");
+        assert_eq!(s.calendars.iter().map(|x| x.id.as_str()).collect::<Vec<_>>(), ["b", "a", "new"]);
+        assert_eq!(s.calendars[0].last_error.as_deref(), Some("network"));
+        let new = &s.calendars[2];
+        assert_eq!((new.last_attempt, new.last_success, new.last_error.clone()), (None, None, None));
         let j = serde_json::to_string(&s).unwrap();
-        for k in ["\"hasUrl\"", "\"refreshing\"", "\"lastSuccess\"", "\"lastAttempt\"", "\"lastError\""] {
+        for k in ["\"refreshing\"", "\"lastSuccess\"", "\"lastAttempt\"", "\"lastError\"", "\"calendars\"", "\"color\""] {
             assert!(j.contains(k), "{j}");
         }
     }

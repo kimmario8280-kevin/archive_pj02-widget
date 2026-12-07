@@ -24,9 +24,6 @@ pub struct RunState {
     pub last_todo_cleanup: Option<NaiveDate>,
     /// 마지막 캘린더 갱신 시도(성공·실패 모두).
     pub last_calendar_attempt: Option<NaiveDateTime>,
-    pub last_calendar_success: Option<NaiveDateTime>,
-    /// 마지막 실패 종류 코드(`network`, `http:404` 등). 성공하면 None. 주소는 절대 넣지 않는다.
-    pub last_calendar_error: Option<String>,
 }
 
 impl Default for RunState {
@@ -35,8 +32,6 @@ impl Default for RunState {
             version: 1,
             last_todo_cleanup: None,
             last_calendar_attempt: None,
-            last_calendar_success: None,
-            last_calendar_error: None,
         }
     }
 }
@@ -236,7 +231,7 @@ mod tests {
     fn run_state_old_file_without_calendar_fields_loads() {
         let s: RunState = serde_json::from_str(r#"{"version":1,"lastTodoCleanup":"2026-12-03"}"#).unwrap();
         assert_eq!(s.last_todo_cleanup, Some(date(3)));
-        assert_eq!((s.last_calendar_attempt, s.last_calendar_success, s.last_calendar_error), (None, None, None));
+        assert_eq!(s.last_calendar_attempt, None);
     }
 
     #[test]
@@ -244,22 +239,19 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let p = state_path(dir.path());
         std::thread::scope(|sc| {
-            for i in 0..8 {
+            for _ in 0..8 {
                 let p = &p;
                 sc.spawn(move || {
                     let (_, r) = update_state(p, |s| {
-                        let prev = s.last_calendar_error.take().unwrap_or_default();
+                        let prev = s.version;
                         std::thread::sleep(Duration::from_millis(5)); // 끼어들 틈을 만든다
-                        s.last_calendar_error = Some(format!("{prev}[{i}]"));
+                        s.version = prev + 1;
                     });
                     r.unwrap();
                 });
             }
         });
-        let all = load_state(&p).last_calendar_error.unwrap();
-        for i in 0..8 {
-            assert!(all.contains(&format!("[{i}]")), "{all}");
-        }
+        assert_eq!(load_state(&p).version, 1 + 8, "8번의 변경이 하나도 사라지지 않는다");
     }
 
     #[test]
@@ -268,13 +260,13 @@ mod tests {
         let p = state_path(dir.path());
         save_state(&p, &RunState { last_todo_cleanup: Some(date(3)), ..RunState::default() }).unwrap();
         let (r, saved) = update_state(&p, |s| {
-            s.last_calendar_success = Some(t(9, 8, 0));
+            s.last_calendar_attempt = Some(t(9, 8, 0));
             42
         });
         assert_eq!(r, 42);
         saved.unwrap();
         let s = load_state(&p);
-        assert_eq!((s.last_todo_cleanup, s.last_calendar_success), (Some(date(3)), Some(t(9, 8, 0))));
+        assert_eq!((s.last_todo_cleanup, s.last_calendar_attempt), (Some(date(3)), Some(t(9, 8, 0))));
     }
 
     #[test]

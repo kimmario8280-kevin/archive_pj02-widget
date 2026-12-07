@@ -11,7 +11,7 @@ pub const SERVICE: &str = "com.local.desktopwidget.dev";
 pub const SERVICE: &str = "com.local.desktopwidget";
 pub const USER: &str = "ics-url";
 
-fn entry() -> Result<Entry, FailKind> {
+fn legacy_entry() -> Result<Entry, FailKind> {
     Entry::new(SERVICE, USER).map_err(|_| FailKind::Keyring)
 }
 
@@ -46,10 +46,10 @@ impl UrlStore for Keyring {
         remove(&Entry::new(SERVICE, &user_for(id)).map_err(|_| FailKind::Keyring)?)
     }
     fn legacy_get(&self) -> Result<Option<String>, FailKind> {
-        get_ics_url()
+        read(&legacy_entry()?)
     }
     fn legacy_delete(&self) -> Result<(), FailKind> {
-        clear_ics_url()
+        remove(&legacy_entry()?)
     }
 }
 
@@ -66,20 +66,6 @@ fn remove(entry: &Entry) -> Result<(), FailKind> {
         Ok(()) | Err(Error::NoEntry) => Ok(()),
         Err(_) => Err(FailKind::Keyring),
     }
-}
-
-/// 저장된 주소. 항목이 없으면 `Ok(None)`.
-pub fn get_ics_url() -> Result<Option<String>, FailKind> {
-    read(&entry()?)
-}
-
-pub fn set_ics_url(url: &str) -> Result<(), FailKind> {
-    entry()?.set_password(url).map_err(|_| FailKind::Keyring)
-}
-
-/// 주소 삭제. 없으면 성공.
-pub fn clear_ics_url() -> Result<(), FailKind> {
-    remove(&entry()?)
 }
 
 #[cfg(test)]
