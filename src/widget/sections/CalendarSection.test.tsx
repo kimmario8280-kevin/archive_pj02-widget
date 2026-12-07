@@ -15,11 +15,24 @@ beforeEach(() => {
 });
 afterEach(() => vi.useRealTimers());
 
-const timed = (title: string, s: string, e: string): ViewEvent => ({
+const timed = (title: string, s: string, e: string, calendarId = "a"): ViewEvent => ({
+  calendarId,
   title,
   allDay: false,
   start: `2026-12-09T${s}:00+09:00`,
   end: `2026-12-09T${e}:00+09:00`,
+});
+const LEGEND = [
+  { id: "a", name: "개인", color: 0 },
+  { id: "b", name: "업무", color: 1 },
+];
+const item = (id: string, name: string, color: number, lastError: string | null = null) => ({
+  id,
+  name,
+  color,
+  lastAttempt: "2026-12-09T08:00:00",
+  lastSuccess: "2026-12-09T08:00:00",
+  lastError,
 });
 const day = (date: string, events: ViewEvent[] = [], extra: Partial<Day> = {}): Day => ({
   date,
@@ -31,6 +44,7 @@ const day = (date: string, events: ViewEvent[] = [], extra: Partial<Day> = {}): 
 });
 const view = (today: Day, week: Partial<CalendarView["week"]> = {}): CalendarView => ({
   hasCache: true,
+  calendars: LEGEND,
   today,
   week: {
     isNext: false,
@@ -39,29 +53,61 @@ const view = (today: Day, week: Partial<CalendarView["week"]> = {}): CalendarVie
   },
 });
 const ok: CalendarStatus = {
-  hasUrl: true,
   refreshing: false,
   lastSuccess: "2026-12-09T08:00:00",
-  lastAttempt: "2026-12-09T08:00:00",
-  lastError: null,
+  calendars: [item("a", "개인", 0), item("b", "업무", 1)],
 };
 const sorted = [
-  { title: "종일 일", allDay: true, start: "2026-12-09", end: "2026-12-10" },
+  { calendarId: "a", title: "종일 일", allDay: true, start: "2026-12-09", end: "2026-12-10" },
   timed("오전 회의", "09:00", "09:30"),
   timed("오후 회의", "14:00", "15:00"),
 ];
 
-test("shows_no_url_hint", async () => {
-  mockInvoke({ get_calendar_view: view(day("2026-12-09")), get_calendar_status: { ...ok, hasUrl: false } });
+test("empty_list_shows_add_hint_and_disables_refresh", async () => {
+  mockInvoke({
+    get_calendar_view: { ...view(day("2026-12-09")), calendars: [] },
+    get_calendar_status: { refreshing: false, lastSuccess: null, calendars: [] },
+  });
   render(<CalendarSection />);
-  expect(await screen.findByText("⚙ 설정에서 ICS 주소를 넣어 주세요")).toBeInTheDocument();
+  expect(await screen.findByText("⚙ 설정에서 캘린더를 추가해 주세요")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "새로고침" })).toBeDisabled();
+});
+
+test("legend_shows_each_calendar", async () => {
+  mockInvoke({ get_calendar_view: view(day("2026-12-09")), get_calendar_status: ok });
+  render(<CalendarSection />);
+  await screen.findByText("개인");
+  const legend = document.querySelector<HTMLElement>(".cal-legend")!;
+  expect(legend.textContent).toBe("개인업무");
+  expect(within(legend).getByRole("img", { name: "업무" })).toHaveClass("cal-dot", "color-1");
+});
+
+test("event_row_has_dot_of_its_calendar", async () => {
+  mockInvoke({
+    get_calendar_view: view(day("2026-12-09", [timed("팀 회의", "14:00", "15:00", "b")])),
+    get_calendar_status: ok,
+  });
+  render(<CalendarSection />);
+  const row = (await screen.findByText("팀 회의")).closest("li")!;
+  const dot = within(row).getByRole("img", { name: "업무" });
+  expect(dot).toHaveClass("color-1");
+  expect(dot).toHaveAttribute("title", "업무");
+});
+
+test("header_shows_failure_if_any_calendar_failed", async () => {
+  mockInvoke({
+    get_calendar_view: view(day("2026-12-09")),
+    get_calendar_status: { ...ok, calendars: [item("a", "개인", 0), item("b", "업무", 1, "timeout")] },
+  });
+  render(<CalendarSection />);
+  expect(await screen.findByText("08:00 · 실패")).toBeInTheDocument();
 });
 
 test("shows_today_sorted", async () => {
   mockInvoke({ get_calendar_view: view(day("2026-12-09", sorted, { isToday: true })), get_calendar_status: ok });
   render(<CalendarSection />);
   await screen.findByText("오전 회의");
-  const items = screen.getAllByRole("listitem").map((li) => li.textContent);
+  const items = within(document.querySelector<HTMLElement>(".cal-list")!).getAllByRole("listitem").map((li) => li.textContent);
   expect(items).toEqual(["종일종일 일", "09:00–09:30오전 회의", "14:00–15:00오후 회의"]);
 });
 
@@ -97,19 +143,10 @@ test("past_event_dimmed", async () => {
   expect(screen.getByText("종일 일").closest("li")).not.toHaveClass("is-past");
 });
 
-test("failure_label", async () => {
-  mockInvoke({
-    get_calendar_view: view(day("2026-12-09")),
-    get_calendar_status: { ...ok, lastSuccess: "2026-12-08T12:00:00", lastError: "network" },
-  });
-  render(<CalendarSection />);
-  expect(await screen.findByText("12:00 · 실패")).toBeInTheDocument();
-});
-
 test("failure_without_success_label", async () => {
   mockInvoke({
     get_calendar_view: view(day("2026-12-09")),
-    get_calendar_status: { ...ok, lastSuccess: null, lastError: "http:404" },
+    get_calendar_status: { refreshing: false, lastSuccess: null, calendars: [item("a", "개인", 0, "http:404")] },
   });
   render(<CalendarSection />);
   expect(await screen.findByText("실패")).toBeInTheDocument();

@@ -1,8 +1,8 @@
 import type { Day, ViewEvent } from "../../api/calendar";
 import { dayTitle, isEventPast, nextChangeMs, timeLabel } from "./calendarTime";
 
-const timed = (start: string, end: string, title = "일정"): ViewEvent => ({ title, allDay: false, start, end });
-const allDay = (start: string, end: string, title = "종일"): ViewEvent => ({ title, allDay: true, start, end });
+const timed = (start: string, end: string, title = "일정"): ViewEvent => ({ calendarId: "a", title, allDay: false, start, end });
+const allDay = (start: string, end: string, title = "종일"): ViewEvent => ({ calendarId: "a", title, allDay: true, start, end });
 const day = (date: string, events: ViewEvent[]): Day => ({ date, isToday: false, isPast: false, known: true, events });
 
 test("timeLabel: 종일 / 길이 0 / 시작–끝", () => {

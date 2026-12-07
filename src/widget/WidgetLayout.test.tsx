@@ -17,10 +17,11 @@ beforeEach(() =>
     get_rule_images: [],
     get_calendar_view: {
       hasCache: false,
+      calendars: [],
       today: { date: "2026-12-09", isToday: true, isPast: false, known: false, events: [] },
       week: { isNext: false, days: [] },
     },
-    get_calendar_status: { hasUrl: false, refreshing: false, lastSuccess: null, lastAttempt: null, lastError: null },
+    get_calendar_status: { refreshing: false, lastSuccess: null, calendars: [] },
     save_layout: null,
     bring_widget_to_front: null,
     set_opacity: null,

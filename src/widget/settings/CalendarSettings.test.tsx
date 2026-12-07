@@ -1,4 +1,4 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { invoke } from "@tauri-apps/api/core";
 import type { CalendarStatus } from "../../api/calendar";
@@ -8,58 +8,107 @@ import { CalendarSettings } from "./CalendarSettings";
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 
 const FAKE_URL = "https://calendar.google.com/calendar/ical/fake%40example.com/private-0000/basic.ics";
-const NONE: CalendarStatus = { hasUrl: false, refreshing: false, lastSuccess: null, lastAttempt: null, lastError: null };
-const SAVED: CalendarStatus = {
-  hasUrl: true,
-  refreshing: false,
-  lastSuccess: "2026-12-09T08:00:00",
+const item = (id: string, name: string, color: number, lastError: string | null = null) => ({
+  id,
+  name,
+  color,
   lastAttempt: "2026-12-09T08:00:00",
-  lastError: null,
-};
+  lastSuccess: "2026-12-09T08:00:00",
+  lastError,
+});
+const status = (...calendars: CalendarStatus["calendars"]): CalendarStatus => ({
+  refreshing: false,
+  lastSuccess: null,
+  calendars,
+});
+const NONE = status();
+const TWO = status(item("a", "개인", 0), item("b", "업무", 1, "timeout"));
 const SETTINGS = { calendarRefreshTimes: ["08:00", "12:00"] };
 
 function setup(over: Record<string, unknown> = {}) {
   mockInvoke({ get_calendar_status: NONE, get_settings: SETTINGS, ...over });
   render(<CalendarSettings />);
 }
-const urlInput = () => screen.findByLabelText("ICS 주소");
+const nameInput = () => screen.findByLabelText("캘린더 이름");
+const urlInput = () => screen.getByLabelText("ICS 주소");
+const addButton = () => screen.getByRole("button", { name: "캘린더 추가" });
+const row = async (name: string) => (await screen.findByRole("img", { name })).closest("li")!;
 
-test("input_is_password_and_cleared_after_save", async () => {
-  setup({ set_ics_url: SAVED });
-  const input = await urlInput();
-  expect(input).toHaveAttribute("type", "password");
-  expect(input).toHaveAttribute("autocomplete", "off");
-  await userEvent.type(input, FAKE_URL);
-  await userEvent.click(screen.getByRole("button", { name: "ICS 주소 저장" }));
-  expect(invoke).toHaveBeenCalledWith("set_ics_url", { url: FAKE_URL });
-  expect(input).toHaveValue("");
-  expect(await screen.findByText("● 저장됨")).toBeInTheDocument();
+test("lists_calendars_with_status", async () => {
+  setup({ get_calendar_status: TWO });
+  const a = await row("개인");
+  expect(within(a).getByText("마지막 갱신 08:00 · 성공")).toBeInTheDocument();
+  expect(within(a).getByRole("button", { name: "개인 이름 바꾸기" })).toBeInTheDocument();
+  expect(within(a).getByRole("button", { name: "개인 지우기" })).toBeInTheDocument();
+  expect(within(await row("업무")).getByText("마지막 갱신 08:00 · 실패 (시간 초과)")).toBeInTheDocument();
 });
 
-test("shows_saved_state", async () => {
-  setup({ get_calendar_status: SAVED });
-  expect(await screen.findByText("● 저장됨")).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "ICS 주소 지우기" })).toBeInTheDocument();
+test("add_sends_name_and_url_then_clears", async () => {
+  setup({ add_calendar: status(item("a", "개인", 0)) });
+  const name = await nameInput();
+  expect(name).toHaveAttribute("maxlength", "10");
+  expect(urlInput()).toHaveAttribute("type", "password");
+  expect(urlInput()).toHaveAttribute("autocomplete", "off");
+  expect(addButton()).toBeDisabled();
+  await userEvent.type(name, "개인");
+  expect(addButton()).toBeDisabled();
+  await userEvent.type(urlInput(), FAKE_URL);
+  await userEvent.click(addButton());
+  expect(invoke).toHaveBeenCalledWith("add_calendar", { name: "개인", url: FAKE_URL });
+  await screen.findByRole("img", { name: "개인" });
+  expect(name).toHaveValue("");
+  expect(urlInput()).toHaveValue("");
+  await act(async () => {});
+  expect(document.body.textContent).not.toContain("private-0000");
 });
 
-test("shows_not_saved_state_without_clear", async () => {
-  setup();
-  expect(await screen.findByText("저장 안 됨")).toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: "ICS 주소 지우기" })).toBeNull();
+test("add_error_keeps_name_and_clears_nothing_secret", async () => {
+  setup({ add_calendar: new Error("이미 등록한 주소예요") });
+  await userEvent.type(await nameInput(), "개인");
+  await userEvent.type(urlInput(), FAKE_URL);
+  await userEvent.click(addButton());
+  expect(await screen.findByText("이미 등록한 주소예요")).toBeInTheDocument();
+  expect(screen.getByLabelText("캘린더 이름")).toHaveValue("개인");
+  expect(urlInput()).toHaveValue("");
+  expect(document.body.textContent).not.toContain("private-");
 });
 
-test("clear_calls_clear", async () => {
-  setup({ get_calendar_status: SAVED, clear_ics_url: NONE });
-  await userEvent.click(await screen.findByRole("button", { name: "ICS 주소 지우기" }));
-  expect(invoke).toHaveBeenCalledWith("clear_ics_url");
-  expect(await screen.findByText("저장 안 됨")).toBeInTheDocument();
+test("rename_sends_id_and_name", async () => {
+  setup({ get_calendar_status: TWO, rename_calendar: status(item("a", "가족", 0)) });
+  await userEvent.click(await screen.findByRole("button", { name: "개인 이름 바꾸기" }));
+  const input = screen.getByLabelText("새 이름");
+  expect(input).toHaveValue("개인");
+  expect(input).toHaveAttribute("maxlength", "10");
+  await userEvent.clear(input);
+  await userEvent.type(input, "가족");
+  await userEvent.click(screen.getByRole("button", { name: "저장" }));
+  expect(invoke).toHaveBeenCalledWith("rename_calendar", { id: "a", name: "가족" });
+  expect(await screen.findByRole("img", { name: "가족" })).toBeInTheDocument();
+  expect(screen.queryByLabelText("새 이름")).toBeNull();
 });
 
-test("save_error_shown", async () => {
-  setup({ set_ics_url: new Error("구글 캘린더 iCal 비공개 주소(https://calendar.google.com/….ics)만 넣을 수 있어요") });
-  await userEvent.type(await urlInput(), "https://evil.example/x.ics");
-  await userEvent.click(screen.getByRole("button", { name: "ICS 주소 저장" }));
-  expect(await screen.findByText(/만 넣을 수 있어요/)).toBeInTheDocument();
+test("rename_cancel_sends_nothing", async () => {
+  setup({ get_calendar_status: TWO });
+  await userEvent.click(await screen.findByRole("button", { name: "개인 이름 바꾸기" }));
+  await userEvent.type(screen.getByLabelText("새 이름"), "x");
+  await userEvent.click(screen.getByRole("button", { name: "취소" }));
+  expect(screen.queryByLabelText("새 이름")).toBeNull();
+  expect(invoke).not.toHaveBeenCalledWith("rename_calendar", expect.anything());
+});
+
+test("remove_sends_id", async () => {
+  setup({ get_calendar_status: TWO, remove_calendar: status(item("a", "개인", 0)) });
+  await userEvent.click(await screen.findByRole("button", { name: "업무 지우기" }));
+  expect(invoke).toHaveBeenCalledWith("remove_calendar", { id: "b" });
+  await screen.findByRole("img", { name: "개인" });
+  expect(screen.queryByRole("img", { name: "업무" })).toBeNull();
+});
+
+test("five_calendars_hide_add_row", async () => {
+  setup({ get_calendar_status: status(...[0, 1, 2, 3, 4].map((i) => item(`c${i}`, `달력${i}`, i))) });
+  expect(await screen.findByText("5개까지 넣을 수 있어요")).toBeInTheDocument();
+  expect(screen.queryByLabelText("캘린더 이름")).toBeNull();
+  expect(screen.queryByLabelText("ICS 주소")).toBeNull();
 });
 
 test("apply_times", async () => {
@@ -77,27 +126,4 @@ test("apply_times_error_shown", async () => {
   setup({ set_calendar_refresh_times: new Error("갱신 시각 2개가 서로 달라야 합니다") });
   await userEvent.click(await screen.findByRole("button", { name: "갱신 시각 적용" }));
   expect(await screen.findByText("갱신 시각 2개가 서로 달라야 합니다")).toBeInTheDocument();
-});
-
-test("last_result_line", async () => {
-  setup({ get_calendar_status: { ...SAVED, lastSuccess: "2026-12-09T08:00:00", lastError: "http:404" } });
-  expect(await screen.findByText("마지막 갱신 08:00 · 실패 (서버 응답 오류(404))")).toBeInTheDocument();
-});
-
-test("last_result_line_success", async () => {
-  setup({ get_calendar_status: SAVED });
-  expect(await screen.findByText("마지막 갱신 08:00 · 성공")).toBeInTheDocument();
-});
-
-test("saved_url_never_rendered", async () => {
-  setup({ set_ics_url: SAVED });
-  const input = await urlInput();
-  await userEvent.type(input, FAKE_URL);
-  await userEvent.click(screen.getByRole("button", { name: "ICS 주소 저장" }));
-  await screen.findByText("● 저장됨");
-  await act(async () => {});
-  expect(document.body.textContent).not.toContain("private-0000");
-  for (const el of document.querySelectorAll("input")) {
-    expect((el as HTMLInputElement).value).not.toContain("private-0000");
-  }
 });
