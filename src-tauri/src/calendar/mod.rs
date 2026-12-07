@@ -4,6 +4,7 @@
 
 pub mod cache;
 pub mod fetch;
+pub mod list;
 pub mod parse;
 pub mod refresh;
 pub mod view;

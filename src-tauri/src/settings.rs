@@ -28,6 +28,18 @@ pub struct Settings {
     pub rule_image_max_count: u32,
     /// 맨 앞 ↔ 바닥 전환 전역 단축키(`Ctrl+Alt+Shift+<키>` 형식). JSON `null` = 끔.
     pub hotkey: Option<String>,
+    /// 등록한 캘린더(이름·색). ICS 주소는 여기 없고 자격 증명 관리자에만 있다(NFR-3).
+    pub calendars: Vec<CalendarEntry>,
+}
+
+/// 캘린더 하나. `id`는 자격 증명 항목 이름(`ics-url.<id>`)과 캐시의 키.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct CalendarEntry {
+    pub id: String,
+    pub name: String,
+    /// 색 번호 0~4 (화면 CSS `color-N`).
+    pub color: u8,
 }
 
 pub const DEFAULT_HOTKEY: &str = "Ctrl+Alt+W";
@@ -50,6 +62,7 @@ impl Default for Settings {
             rule_image_max_px: 4000,
             rule_image_max_count: 3,
             hotkey: Some(DEFAULT_HOTKEY.into()),
+            calendars: Vec::new(),
         }
     }
 }
@@ -225,6 +238,11 @@ impl Settings {
                     self.hotkey = d.hotkey;
                 }
             }
+        }
+        let (calendars, fixed) = crate::calendar::list::sanitize(std::mem::take(&mut self.calendars));
+        self.calendars = calendars;
+        if fixed {
+            notes.push("calendars 목록에서 잘못된 항목(중복·5개 초과·색·이름)을 고칩니다".into());
         }
         (self, notes)
     }
@@ -752,5 +770,27 @@ mod tests {
         }
         assert_eq!(state.0.lock().unwrap().opacity, 0.85);
         assert!(!settings_path(dir.path()).exists(), "거절하면 저장하지 않는다");
+    }
+
+    #[test]
+    fn old_file_has_no_calendars() {
+        let s: Settings = serde_json::from_str(r#"{"version":2}"#).unwrap();
+        assert!(s.calendars.is_empty());
+    }
+
+    #[test]
+    fn sanitize_fixes_calendar_list() {
+        let e = |id: &str, name: &str, color| CalendarEntry { id: id.into(), name: name.into(), color };
+        let s = Settings {
+            calendars: vec![
+                e("a", "개인", 9), e("a", "중복", 1), e("", "빈id", 1), e("bad id!", "x", 1),
+                e("b", "  ", 1), e("c", "c", 2), e("d", "d", 3), e("f", "f", 4), e("g", "g", 0),
+            ],
+            ..Settings::default()
+        };
+        let (f, notes) = s.sanitize();
+        assert_eq!(f.calendars.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), ["a", "b", "c", "d", "f"]);
+        assert!(f.calendars.iter().all(|c| c.color < 5 && !c.name.trim().is_empty()));
+        assert!(!notes.is_empty());
     }
 }
