@@ -328,12 +328,11 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let (store, _) = DataStore::open(dir.path());
         let state = scheduler::state_path(dir.path());
-        let success = NaiveDate::from_ymd_opt(2026, 12, 3).unwrap().and_hms_opt(12, 0, 0).unwrap();
+        let attempt = NaiveDate::from_ymd_opt(2026, 12, 3).unwrap().and_hms_opt(12, 0, 0).unwrap();
         scheduler::save_state(
             &state,
             &scheduler::RunState {
-                last_calendar_success: Some(success),
-                last_calendar_error: Some("network".into()),
+                last_calendar_attempt: Some(attempt),
                 ..scheduler::RunState::default()
             },
         )
@@ -343,8 +342,7 @@ mod tests {
         cleanup_if_due(&store, &state, &mut None, at, six).unwrap().unwrap();
         let s = scheduler::load_state(&state);
         assert_eq!(s.last_todo_cleanup, NaiveDate::from_ymd_opt(2026, 12, 4));
-        assert_eq!(s.last_calendar_success, Some(success));
-        assert_eq!(s.last_calendar_error.as_deref(), Some("network"));
+        assert_eq!(s.last_calendar_attempt, Some(attempt));
     }
 
     #[test]

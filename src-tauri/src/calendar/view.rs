@@ -1,7 +1,8 @@
 //! 캐시 + 지금 시각 → 화면 데이터([오늘]·[이번 주] 탭). 순수 함수.
 
-use super::cache::CalendarCache;
+use super::cache::{CalendarCache, CalendarData};
 use super::parse::{self, EventTime, Window};
+use crate::settings::CalendarEntry;
 use chrono::{DateTime, Datelike, Duration, NaiveDate, TimeZone, Weekday};
 use serde::Serialize;
 use std::fmt::Display;
@@ -37,13 +38,14 @@ fn day_start(day: NaiveDate, local: &impl TimeZone) -> chrono::DateTime<chrono::
 #[derive(Serialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ViewEvent {
+    pub calendar_id: String,
     pub title: String,
     pub all_day: bool,
     pub start: String,
     pub end: String,
 }
 
-/// 하루. `known == false` = 캐시 범위 밖(불러오지 못함 — "일정 없음"과 구별).
+/// 하루. `known == false` = 어느 캘린더 캐시에도 없는 날(불러오지 못함 — "일정 없음"과 구별).
 #[derive(Serialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Day {
@@ -61,67 +63,75 @@ pub struct WeekView {
     pub days: Vec<Day>,
 }
 
+/// 색 점·범례용 캘린더 정보(설정의 목록 순서).
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Legend {
+    pub id: String,
+    pub name: String,
+    pub color: u8,
+}
+
 #[derive(Serialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct CalendarView {
     pub has_cache: bool,
+    pub calendars: Vec<Legend>,
     pub today: Day,
     pub week: WeekView,
 }
 
-/// 캐시와 지금 시각(로컬 시간대 포함)으로 화면 데이터를 만든다.
-/// 정렬: 종일 먼저 → 시작 시각 → 제목. 여러 날에 걸친 일정은 걸친 날마다 나온다.
-pub fn build_view<Tz: TimeZone>(cache: &CalendarCache, now: DateTime<Tz>) -> CalendarView
+/// 캐시 + 캘린더 목록 + 지금 시각(로컬 시간대 포함) → 화면 데이터. 목록에 없는 캘린더는 보이지 않는다.
+/// 정렬: 종일 먼저 → 시작 시각 → 제목 → 목록 순서. 여러 날에 걸친 일정은 걸친 날마다 나온다.
+pub fn build_view<Tz: TimeZone>(cache: &CalendarCache, list: &[CalendarEntry], now: DateTime<Tz>) -> CalendarView
 where
     Tz::Offset: Display,
 {
     let tz = now.timezone();
     let today = now.date_naive();
-    let make_day = |date: NaiveDate| day_of(cache, date, today, &tz);
+    let sources: Vec<(&str, &CalendarData)> =
+        list.iter().filter_map(|c| cache.calendars.get(&c.id).map(|d| (c.id.as_str(), d))).collect();
+    let make_day = |date: NaiveDate| day_of(&sources, date, today, &tz);
     let (is_next, week) = week_dates(today);
     CalendarView {
-        has_cache: cache.fetched_at.is_some(),
+        has_cache: sources.iter().any(|(_, d)| d.fetched_at.is_some()),
+        calendars: list.iter().map(|c| Legend { id: c.id.clone(), name: c.name.clone(), color: c.color }).collect(),
         today: make_day(today),
         week: WeekView { is_next, days: week.into_iter().map(make_day).collect() },
     }
 }
 
-fn day_of<Tz: TimeZone>(cache: &CalendarCache, date: NaiveDate, today: NaiveDate, tz: &Tz) -> Day
+/// `sources`는 목록 순서의 (ID, 캐시).
+fn day_of<Tz: TimeZone>(sources: &[(&str, &CalendarData)], date: NaiveDate, today: NaiveDate, tz: &Tz) -> Day
 where
     Tz::Offset: Display,
 {
-    let known = match (cache.range_start, cache.range_end) {
-        (Some(s), Some(e)) => s <= date && date < e,
-        _ => false,
-    };
+    let covers = |d: &CalendarData| matches!((d.range_start, d.range_end), (Some(s), Some(e)) if s <= date && date < e);
     let (ds, de) = (day_start(date, tz), day_start(date + Duration::days(1), tz));
-    let mut hits: Vec<_> = if known {
-        cache
-            .events
-            .iter()
-            .filter(|e| {
-                let (s, en) = (parse::to_utc(&e.start, tz), parse::to_utc(&e.end, tz));
-                if en <= s { ds <= s && s < de } else { s < de && en > ds }
-            })
-            .collect()
-    } else {
-        Vec::new()
-    };
-    hits.sort_by(|a, b| {
-        // false(종일)가 먼저 온다
-        let timed = |e: &&parse::CalEvent| !matches!(e.start, EventTime::Date(_));
+    let mut hits: Vec<(&str, &parse::CalEvent)> = sources
+        .iter()
+        .filter(|(_, d)| covers(d))
+        .flat_map(|(id, d)| d.events.iter().map(move |e| (*id, e)))
+        .filter(|(_, e)| {
+            let (s, en) = (parse::to_utc(&e.start, tz), parse::to_utc(&e.end, tz));
+            if en <= s { ds <= s && s < de } else { s < de && en > ds }
+        })
+        .collect();
+    // 안정 정렬이라 같으면 목록 순서가 남는다. false(종일)가 먼저 온다.
+    hits.sort_by(|(_, a), (_, b)| {
+        let timed = |e: &parse::CalEvent| !matches!(e.start, EventTime::Date(_));
         (timed(a), parse::to_utc(&a.start, tz), &a.title).cmp(&(timed(b), parse::to_utc(&b.start, tz), &b.title))
     });
     Day {
         date,
         is_today: date == today,
         is_past: date < today,
-        known,
-        events: hits.into_iter().map(|e| view_event(e, tz)).collect(),
+        known: sources.iter().any(|(_, d)| covers(d)),
+        events: hits.into_iter().map(|(id, e)| view_event(id, e, tz)).collect(),
     }
 }
 
-fn view_event<Tz: TimeZone>(e: &parse::CalEvent, tz: &Tz) -> ViewEvent
+fn view_event<Tz: TimeZone>(calendar_id: &str, e: &parse::CalEvent, tz: &Tz) -> ViewEvent
 where
     Tz::Offset: Display,
 {
@@ -130,6 +140,7 @@ where
         EventTime::At(t) => t.with_timezone(tz).to_rfc3339(),
     };
     ViewEvent {
+        calendar_id: calendar_id.to_string(),
         title: e.title.clone(),
         all_day: matches!(e.start, EventTime::Date(_)),
         start: text(&e.start),
@@ -140,7 +151,9 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::calendar::cache::CalendarData;
     use crate::calendar::parse::CalEvent;
+    use crate::settings::CalendarEntry;
     use chrono::Utc;
     use chrono_tz::Asia::Seoul;
 
@@ -160,14 +173,31 @@ mod tests {
     fn all_day(title: &str, s: NaiveDate, e: NaiveDate) -> CalEvent {
         CalEvent { title: title.into(), start: EventTime::Date(s), end: EventTime::Date(e) }
     }
-    fn cache(events: Vec<CalEvent>) -> CalendarCache {
-        CalendarCache {
+    fn data(events: Vec<CalEvent>) -> CalendarData {
+        CalendarData {
             fetched_at: Some("2026-12-07T00:00:00Z".parse().unwrap()),
             range_start: Some(d(7)),
             range_end: Some(d(19)),
             events,
-            ..CalendarCache::default()
+            ..CalendarData::default()
         }
+    }
+    fn caches(items: Vec<(&str, CalendarData)>) -> CalendarCache {
+        let mut c = CalendarCache::default();
+        for (id, d) in items {
+            c.calendars.insert(id.into(), d);
+        }
+        c
+    }
+    /// 캘린더 "a" 하나뿐인 캐시.
+    fn cache(events: Vec<CalEvent>) -> CalendarCache {
+        caches(vec![("a", data(events))])
+    }
+    fn list(ids: &[&str]) -> Vec<CalendarEntry> {
+        ids.iter().enumerate().map(|(i, id)| CalendarEntry { id: (*id).into(), name: format!("이름{id}"), color: i as u8 }).collect()
+    }
+    fn view_a(c: &CalendarCache, now: DateTime<chrono_tz::Tz>) -> CalendarView {
+        build_view(c, &list(&["a"]), now)
     }
     fn titles(day: &Day) -> Vec<&str> {
         day.events.iter().map(|e| e.title.as_str()).collect()
@@ -210,7 +240,7 @@ mod tests {
             timed("9시", kst(9, 9, 0), kst(9, 10, 0)),
             all_day("종일", d(9), d(10)),
         ]);
-        let v = build_view(&c, kst(9, 8, 0));
+        let v = view_a(&c, kst(9, 8, 0));
         assert_eq!(titles(&v.today), vec!["종일", "9시", "14시"]);
         assert!(v.today.events[0].all_day);
         assert_eq!(v.today.events[0].start, "2026-12-09");
@@ -221,7 +251,7 @@ mod tests {
     #[test]
     fn crossing_midnight_shows_both_days() {
         let c = cache(vec![timed("밤샘", kst(8, 23, 0), kst(9, 1, 0))]);
-        let v = build_view(&c, kst(8, 12, 0));
+        let v = view_a(&c, kst(8, 12, 0));
         let mon_tue_wed: Vec<Vec<&str>> = v.week.days[..3].iter().map(titles).collect();
         assert_eq!(mon_tue_wed, vec![vec![], vec!["밤샘"], vec!["밤샘"]]);
         assert_eq!(v.week.days[2].events[0].start, "2026-12-08T23:00:00+09:00", "원래 시작 유지");
@@ -230,7 +260,7 @@ mod tests {
     #[test]
     fn zero_length_event_on_its_day() {
         let c = cache(vec![timed("알림", kst(10, 0, 0), kst(10, 0, 0))]);
-        let v = build_view(&c, kst(10, 9, 0));
+        let v = view_a(&c, kst(10, 9, 0));
         assert_eq!(titles(&v.today), vec!["알림"]);
         assert!(v.week.days[1].events.is_empty(), "전날(화) 끝에는 안 나온다");
     }
@@ -238,21 +268,21 @@ mod tests {
     #[test]
     fn multi_day_all_day_ends_exclusive() {
         let c = cache(vec![all_day("출장", d(9), d(11))]);
-        let v = build_view(&c, kst(9, 9, 0));
+        let v = view_a(&c, kst(9, 9, 0));
         let per_day: Vec<usize> = v.week.days.iter().map(|x| x.events.len()).collect();
         assert_eq!(per_day, vec![0, 0, 1, 1, 0]);
     }
 
     #[test]
     fn day_outside_cache_is_unknown() {
-        let v = build_view(&cache(vec![]), kst(21, 9, 0));
+        let v = view_a(&cache(vec![]), kst(21, 9, 0));
         assert!(!v.today.known);
         assert!(v.has_cache);
     }
 
     #[test]
     fn no_cache_is_unknown_and_flagged() {
-        let v = build_view(&CalendarCache::default(), kst(9, 9, 0));
+        let v = view_a(&CalendarCache::default(), kst(9, 9, 0));
         assert!(!v.has_cache);
         assert!(!v.today.known);
     }
@@ -260,11 +290,11 @@ mod tests {
     #[test]
     fn sunday_to_monday_uses_cache() {
         let c = cache(vec![]);
-        let sun = build_view(&c, kst(13, 23, 59));
+        let sun = view_a(&c, kst(13, 23, 59));
         assert!(sun.week.is_next);
         assert_eq!(dates(&sun.week), vec![d(14), d(15), d(16), d(17), d(18)]);
         assert!(sun.week.days.iter().all(|x| x.known));
-        let mon = build_view(&c, kst(14, 0, 0));
+        let mon = view_a(&c, kst(14, 0, 0));
         assert!(!mon.week.is_next);
         assert_eq!(dates(&mon.week), vec![d(14), d(15), d(16), d(17), d(18)]);
         assert!(mon.week.days.iter().all(|x| x.known));
@@ -273,9 +303,55 @@ mod tests {
 
     #[test]
     fn past_days_flagged() {
-        let v = build_view(&cache(vec![]), kst(9, 9, 0));
+        let v = view_a(&cache(vec![]), kst(9, 9, 0));
         let flags: Vec<(bool, bool)> = v.week.days.iter().map(|x| (x.is_past, x.is_today)).collect();
         assert_eq!(flags, vec![(true, false), (true, false), (false, true), (false, false), (false, false)]);
         assert_eq!(v.today.date, d(9));
+    }
+
+    #[test]
+    fn events_merge_with_calendar_id() {
+        let c = caches(vec![
+            ("a", data(vec![timed("오후", kst(9, 14, 0), kst(9, 15, 0))])),
+            ("b", data(vec![timed("아침", kst(9, 9, 0), kst(9, 10, 0))])),
+        ]);
+        let v = build_view(&c, &list(&["a", "b"]), kst(9, 8, 0));
+        let got: Vec<(&str, &str)> = v.today.events.iter().map(|e| (e.title.as_str(), e.calendar_id.as_str())).collect();
+        assert_eq!(got, [("아침", "b"), ("오후", "a")]);
+        let legend: Vec<(&str, &str, u8)> = v.calendars.iter().map(|l| (l.id.as_str(), l.name.as_str(), l.color)).collect();
+        assert_eq!(legend, [("a", "이름a", 0), ("b", "이름b", 1)]);
+    }
+
+    #[test]
+    fn same_event_in_two_calendars_shows_twice() {
+        let e = timed("공유", kst(9, 9, 0), kst(9, 10, 0));
+        let c = caches(vec![("a", data(vec![e.clone()])), ("b", data(vec![e]))]);
+        let v = build_view(&c, &list(&["b", "a"]), kst(9, 8, 0));
+        let ids: Vec<&str> = v.today.events.iter().map(|e| e.calendar_id.as_str()).collect();
+        assert_eq!(ids, ["b", "a"], "같으면 목록 순서");
+    }
+
+    #[test]
+    fn unlisted_calendar_is_hidden() {
+        let c = caches(vec![("gone", data(vec![timed("지운 것", kst(9, 9, 0), kst(9, 10, 0))]))]);
+        let v = build_view(&c, &list(&["a"]), kst(9, 8, 0));
+        assert!(v.today.events.is_empty());
+        assert!(!v.has_cache && !v.today.known);
+    }
+
+    #[test]
+    fn known_if_any_calendar_covers_the_day() {
+        let stale = CalendarData { range_start: Some(d(1)), range_end: Some(d(5)), ..data(vec![]) };
+        let c = caches(vec![("a", stale), ("b", data(vec![]))]);
+        let v = build_view(&c, &list(&["a", "b"]), kst(9, 8, 0));
+        assert!(v.today.known);
+    }
+
+    #[test]
+    fn unknown_when_none_covers_the_day() {
+        let stale = CalendarData { range_start: Some(d(1)), range_end: Some(d(5)), ..data(vec![]) };
+        let c = caches(vec![("a", stale.clone()), ("b", stale)]);
+        let v = build_view(&c, &list(&["a", "b"]), kst(9, 8, 0));
+        assert!(!v.today.known && v.has_cache);
     }
 }

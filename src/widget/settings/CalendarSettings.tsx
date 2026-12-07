@@ -1,6 +1,18 @@
 import { useEffect, useState } from "react";
-import { clearIcsUrl, getCalendarStatus, setIcsUrl, type CalendarStatus } from "../../api/calendar";
+import {
+  addCalendar,
+  getCalendarStatus,
+  removeCalendar,
+  renameCalendar,
+  type CalendarItem,
+  type CalendarStatus,
+} from "../../api/calendar";
+import { CalendarDot } from "../sections/CalendarDot";
 import { getSettings, setCalendarRefreshTimes } from "../../api/settings";
+
+/** Rust `calendar::list::MAX_CALENDARS`, `MAX_NAME_CHARS`와 같아야 한다. */
+const MAX_CALENDARS = 5;
+const NAME_MAX = 10;
 
 /** 실패 종류 코드 → 사용자 문구. */
 export function failText(code: string): string {
@@ -18,7 +30,7 @@ export function failText(code: string): string {
 }
 
 /** "마지막 갱신 HH:MM · 성공" / "· 실패 (원인)". 시도 기록이 없으면 null. */
-function lastLine(s: CalendarStatus): string | null {
+function lastLine(s: CalendarItem): string | null {
   const when = s.lastError ? s.lastAttempt : s.lastSuccess;
   if (!when && !s.lastError) return null;
   const hhmm = when ? `${when.slice(11, 16)} ` : "";
@@ -27,11 +39,13 @@ function lastLine(s: CalendarStatus): string | null {
 
 type Message = { text: string; error: boolean } | null;
 
-/** ⚙ 설정 패널의 "캘린더" 묶음: ICS 주소(가린 입력, 다시 보여 주지 않음)·갱신 시각 2개. */
+/** ⚙ 설정 패널의 "캘린더" 묶음: 캘린더 목록(ICS 주소는 가린 입력, 다시 보여 주지 않음)·갱신 시각 2개. */
 export function CalendarSettings() {
   const [status, setStatus] = useState<CalendarStatus | null>(null);
+  const [name, setName] = useState("");
   const [url, setUrl] = useState("");
-  const [urlMsg, setUrlMsg] = useState<string | null>(null);
+  const [editing, setEditing] = useState<{ id: string; name: string } | null>(null);
+  const [listMsg, setListMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [times, setTimes] = useState<[string, string] | null>(null);
   const [timesMsg, setTimesMsg] = useState<Message>(null);
@@ -53,29 +67,30 @@ export function CalendarSettings() {
     };
   }, []);
 
-  async function save() {
+  /** 목록 명령 하나를 실행하고 돌아온 상태로 바꾼다. 성공하면 true. */
+  async function run(command: () => Promise<CalendarStatus>): Promise<boolean> {
     setBusy(true);
-    setUrlMsg(null);
+    setListMsg(null);
     try {
-      setStatus(await setIcsUrl(url));
-      setUrl(""); // 저장한 주소는 다시 보여 주지 않는다
+      setStatus(await command());
+      return true;
     } catch (e) {
-      setUrlMsg(failText(String(e))); // Rust 문구는 고정 문구 또는 종류 코드뿐(주소 없음)
+      setListMsg(failText(String(e))); // Rust 문구는 고정 문구 또는 종류 코드뿐(주소 없음)
+      return false;
     } finally {
       setBusy(false);
     }
   }
 
-  async function clear() {
-    setBusy(true);
-    setUrlMsg(null);
-    try {
-      setStatus(await clearIcsUrl());
-    } catch (e) {
-      setUrlMsg(failText(String(e)));
-    } finally {
-      setBusy(false);
-    }
+  async function add() {
+    const ok = await run(() => addCalendar(name, url));
+    setUrl(""); // 주소는 성공·실패와 상관없이 남기지 않는다
+    if (ok) setName("");
+  }
+
+  async function rename() {
+    if (!editing) return;
+    if (await run(() => renameCalendar(editing.id, editing.name))) setEditing(null);
   }
 
   async function applyTimes() {
@@ -88,41 +103,98 @@ export function CalendarSettings() {
     }
   }
 
-  const line = status && lastLine(status);
-
   return (
     <section className="settings-group">
       <h3>캘린더</h3>
       {loadError && <p className="section-error">{loadError}</p>}
       {status && (
         <>
-          <div className="settings-row">
-            <span>ICS 주소</span>
-            {status.hasUrl ? <span className="settings-ok">● 저장됨</span> : <span className="section-empty">저장 안 됨</span>}
-          </div>
-          <div className="settings-row">
-            <input
-              type="password"
-              autoComplete="off"
-              spellCheck={false}
-              aria-label="ICS 주소"
-              className="section-input settings-url"
-              placeholder={status.hasUrl ? "바꾸려면 새 주소를 붙여 넣으세요" : "구글 캘린더 iCal 비공개 주소"}
-              value={url}
-              onChange={(e) => setUrl(e.target.value)}
-            />
-            <button className="section-button" aria-label="ICS 주소 저장" onClick={save} disabled={busy || url.trim() === ""}>
-              저장
-            </button>
-            {status.hasUrl && (
-              <button className="section-button" aria-label="ICS 주소 지우기" onClick={clear} disabled={busy}>
-                지우기
+          <ul className="settings-calendars">
+            {status.calendars.map((c) => {
+              const line = lastLine(c);
+              return (
+                <li key={c.id} className="settings-row">
+                  <CalendarDot color={c.color} name={c.name} />
+                  {editing?.id === c.id ? (
+                    <>
+                      <input
+                        type="text"
+                        aria-label="새 이름"
+                        className="section-input settings-url"
+                        maxLength={NAME_MAX}
+                        autoFocus
+                        value={editing.name}
+                        onChange={(e) => setEditing({ id: c.id, name: e.target.value })}
+                        onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && !busy && rename()}
+                      />
+                      <button className="section-button" onClick={rename} disabled={busy}>
+                        저장
+                      </button>
+                      <button className="section-button" onClick={() => setEditing(null)}>
+                        취소
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <span className="settings-calendar-name">{c.name}</span>
+                      <span className={c.lastError ? "section-error" : "settings-hint"}>{line}</span>
+                      <button
+                        className="section-button"
+                        aria-label={`${c.name} 이름 바꾸기`}
+                        onClick={() => setEditing({ id: c.id, name: c.name })}
+                        disabled={busy}
+                      >
+                        이름 바꾸기
+                      </button>
+                      <button
+                        className="section-button"
+                        aria-label={`${c.name} 지우기`}
+                        onClick={() => run(() => removeCalendar(c.id))}
+                        disabled={busy}
+                      >
+                        지우기
+                      </button>
+                    </>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+          {status.calendars.length < MAX_CALENDARS ? (
+            <div className="settings-row">
+              <input
+                type="text"
+                aria-label="캘린더 이름"
+                className="section-input settings-name"
+                placeholder="이름"
+                maxLength={NAME_MAX}
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+              />
+              <input
+                type="password"
+                autoComplete="off"
+                spellCheck={false}
+                aria-label="ICS 주소"
+                className="section-input settings-url"
+                placeholder="구글 캘린더 iCal 비공개 주소"
+                value={url}
+                onChange={(e) => setUrl(e.target.value)}
+              />
+              <button
+                className="section-button"
+                aria-label="캘린더 추가"
+                onClick={add}
+                disabled={busy || name.trim() === "" || url.trim() === ""}
+              >
+                추가
               </button>
-            )}
-          </div>
-          {busy && <p className="settings-hint">일정을 받는 중…</p>}
-          {urlMsg && <p className="section-error">{urlMsg}</p>}
-          {line && <p className={status.lastError ? "section-error" : "settings-hint"}>{line}</p>}
+            </div>
+          ) : (
+            <p className="settings-hint">5개까지 넣을 수 있어요</p>
+          )}
+          {busy && <p className="settings-hint">처리 중…</p>}
+          {listMsg && <p className="section-error">{listMsg}</p>}
         </>
       )}
       {times && (

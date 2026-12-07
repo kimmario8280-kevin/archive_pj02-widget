@@ -127,6 +127,35 @@
 }
 
 /* 캘린더 묶음 (4단계) */
+.settings-calendars {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* `.settings-row > span:first-child`의 최소 폭보다 우선해야 점이 늘어나지 않는다 */
+.settings-calendars .settings-row > .cal-dot {
+  align-self: center;
+  min-width: 8px;
+  margin-top: 0;
+}
+
+.settings-calendar-name {
+  overflow-wrap: anywhere;
+}
+
+.settings-calendars .settings-hint,
+.settings-calendars .section-error {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+
+.settings-name {
+  width: 84px;
+  margin-bottom: 0;
+}
+
 .settings-url {
   flex: 1;
   min-width: 0;
